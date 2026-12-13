@@ -47,6 +47,11 @@ fn cases(sub: &str) -> Vec<PathBuf> {
 }
 
 fn copy_tree(from: &Path, to: &Path) {
+    assert!(
+        from.is_dir(),
+        "{} is missing: is it committed? A global gitignore can hide config files",
+        from.display()
+    );
     for entry in walkdir::WalkDir::new(from) {
         let entry = entry.unwrap();
         let rel = entry.path().strip_prefix(from).unwrap();

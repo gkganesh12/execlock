@@ -1,2 +1,6 @@
 /target
 /.execlock
+
+# Eval fixtures must be committed even when a global ignore excludes the real
+# config file names (for example .claude/settings.local.json).
+!/evals/**
