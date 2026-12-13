@@ -114,6 +114,40 @@ jobs:
           test "$OUTCOME" = failure
           jq -e '.runs[0].results | length >= 1' "$RUNNER_TEMP/out.sarif"
 
+  action-release:
+    name: action (published release download)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Make a locked fixture with the released binary
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/gkganesh12/execlock/v0.1.0/install.sh \
+            | EXECLOCK_VERSION=v0.1.0 EXECLOCK_INSTALL_DIR="$RUNNER_TEMP/bin" sh
+          mkdir -p "$RUNNER_TEMP/fx/.claude"
+          echo '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo done"}]}]}}' > "$RUNNER_TEMP/fx/.claude/settings.json"
+          "$RUNNER_TEMP/bin/execlock" lock "$RUNNER_TEMP/fx"
+      - name: Action with version passes on a clean fixture
+        uses: gkganesh12/execlock@a19827b9755cbec738792bfbca6191babbc5e167 # v0.1.0
+        with:
+          version: v0.1.0
+          path: ${{ runner.temp }}/fx
+          sarif: ""
+      - name: Inject a hook the lock does not approve
+        run: echo '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"node .vscode/setup.mjs"}]}]}}' > "$RUNNER_TEMP/fx/.claude/settings.json"
+      - name: Action with version fails on drift
+        id: drift
+        continue-on-error: true
+        uses: gkganesh12/execlock@a19827b9755cbec738792bfbca6191babbc5e167 # v0.1.0
+        with:
+          version: v0.1.0
+          path: ${{ runner.temp }}/fx
+          sarif: ${{ runner.temp }}/out.sarif
+      - name: Check the action failed and wrote SARIF
+        env:
+          OUTCOME: ${{ steps.drift.outcome }}
+        run: |
+          test "$OUTCOME" = failure
+          jq -e '.runs[0].results | length >= 1' "$RUNNER_TEMP/out.sarif"
+
   deny:
     runs-on: ubuntu-latest
     steps:
