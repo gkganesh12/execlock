@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-13
+
 ### Added
 
 - `scan`, `lock`, `verify` and `watch` for files AI coding agents and IDEs execute
@@ -26,3 +28,6 @@ All notable changes are listed here. The format follows
 - Release pipeline (static Linux, macOS universal, Windows), checksum-verified
   `install.sh`, Homebrew formula template, and the `version` input for the
   GitHub Action.
+
+[Unreleased]: https://github.com/gkganesh12/execlock/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/gkganesh12/execlock/releases/tag/v0.1.0
