@@ -10,6 +10,8 @@ license = "Apache-2.0"
 readme = "README.md"
 keywords = ["security", "ai-agents", "supply-chain", "mcp", "claude-code"]
 categories = ["command-line-utilities", "development-tools"]
+# Keep the crates.io package to what builds the binary and its unit tests.
+exclude = ["/.github", "/evals", "/tests/evals.rs", "/packaging", "/scripts", "/docs", "/.gitleaks.toml", "/.pre-commit-hooks.yaml", "/action.yml", "/install.sh"]
 
 [dependencies]
 anyhow = "1.0.105"

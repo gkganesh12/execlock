@@ -10,6 +10,11 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- Evals: labelled detection and drift cases run by `cargo test --test evals`, a
+  triaged scan of 1,100 real config files from public repositories, and benchmarks
+  (`evals/`).
+- `env-file-upload` signature for `curl`/`wget` sending a `.env` file.
+- pre-commit hooks (`execlock-verify`, `execlock-scan`) and a CI guide (`docs/ci.md`).
 - `scan`, `lock`, `verify` and `watch` for files AI coding agents and IDEs execute
   automatically, with `agent.lock`, SARIF 2.1.0 output and a hash-chained event log.
 - `watch --revert`: restore approved files and quarantine unapproved ones.
@@ -28,6 +33,15 @@ All notable changes are listed here. The format follows
 - Release pipeline (static Linux, macOS universal, Windows), checksum-verified
   `install.sh`, Homebrew formula template, and the `version` input for the
   GitHub Action.
+
+### Fixed (found by the evals before release)
+
+- Surface paths now match case-insensitively: macOS and Windows load
+  `.VSCode/mcp.json` as `.vscode/mcp.json`, and it was skipped.
+- Signatures see the whole command line of an entry stored as a command plus an
+  argument list, so `bash -c "$(curl ...)"` and `nc -e /bin/sh` are caught.
+- One finding per entry and rule (npx notes printed twice), snippets show the rest
+  of the command, and findings print most severe first.
 
 [Unreleased]: https://github.com/gkganesh12/execlock/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/gkganesh12/execlock/releases/tag/v0.1.0

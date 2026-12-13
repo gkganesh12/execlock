@@ -1,18 +1,19 @@
 # Roadmap
 
-Done: scan, lock, verify, watch with revert, SARIF, hash-chained log, suspicious
-patterns, signed approvals, protect mode, Linux process attribution, notifications,
-doctor, Windows support, release pipeline, and surfaces for twelve agents and editors
-(see the README). This file lists what is left, in rough priority order.
+Done in 0.1.0: scan, lock, verify, watch with revert, SARIF, hash-chained log,
+suspicious patterns, signed approvals, protect mode, Linux process attribution,
+notifications, doctor, Windows support, release pipeline, pre-commit hooks, evals, and
+surfaces for twelve agents and editors (see the README). This file lists what is left, in rough priority order.
 
-## Before a public launch
+## Next
 
-1. **First release.** Tag `v0.1.0`: the release workflow builds every target, tests
-   the installer and creates a *draft* release to review and publish. Then set up a
-   Homebrew tap from the generated formula.
-2. **Launch dataset.** Scan public repositories for committed `SessionStart` hooks,
-   `folderOpen` tasks and unpinned `npx` MCP servers, and publish aggregate results
-   responsibly alongside `execlock scan` as the one-command self-check.
+1. **Distribution:** a Homebrew tap from the generated formula, and `cargo install
+   execlock` from crates.io.
+2. **A larger real-world sample:** more surfaces and a random rather than
+   best-match sample, to put a better number on false positives
+   ([current sample](evals/realworld/README.md)).
+3. **Fewer known false positives:** tell a guard hook that *matches* `rm -rf /`
+   from one that runs it ([eval case](evals/detect/known-fp-guard-hook)).
 
 ## Then
 

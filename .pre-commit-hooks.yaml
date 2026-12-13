@@ -1,0 +1,16 @@
+# Hooks for https://pre-commit.com. pre-commit builds execlock from this
+# repository with cargo the first time (Rust 1.91 or newer).
+- id: execlock-verify
+  name: execlock verify
+  description: Fail when hooks, MCP servers, tasks or other auto-exec files differ from agent.lock.
+  entry: execlock verify --frozen
+  language: rust
+  pass_filenames: false
+  always_run: true
+- id: execlock-scan
+  name: execlock scan
+  description: Fail on suspicious commands (download piped to a shell, reverse shells, credential theft) in auto-exec files.
+  entry: execlock scan --fail-on high
+  language: rust
+  pass_filenames: false
+  always_run: true

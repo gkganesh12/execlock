@@ -1,0 +1,5 @@
+# Changes to these files decide what execlock trusts; they need a maintainer review.
+*                              @gkganesh12
+/src/surfaces.toml             @gkganesh12
+/src/signatures.toml           @gkganesh12
+/.github/                      @gkganesh12

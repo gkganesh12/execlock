@@ -222,7 +222,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
             let files = res.files.len();
             Lockfile::new(res.files).write(&ctx.lock_path)?;
             println!(
-                "Locked {entries} auto-exec entries across {files} files -> {}",
+                "Locked {} across {} -> {}",
+                plural(entries, "auto-exec entry", "auto-exec entries"),
+                plural(files, "file", "files"),
                 ctx.lock_path.display()
             );
             match sign {
@@ -278,9 +280,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
             print_findings(&res.findings);
             if drifts.is_empty() {
                 println!(
-                    "OK: matches {} ({} entries)",
+                    "OK: matches {} ({})",
                     display_rel(&ctx.root, &ctx.lock_path),
-                    lock.entry_count()
+                    plural(lock.entry_count(), "entry", "entries")
                 );
                 return Ok(ExitCode::SUCCESS);
             }
@@ -294,8 +296,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 );
             }
             println!(
-                "\n{} unapproved change(s). If intended, run `execlock lock` and commit agent.lock.",
-                drifts.len()
+                "\n{}. If intended, run `execlock lock` and commit agent.lock.",
+                plural(drifts.len(), "unapproved change", "unapproved changes")
             );
             Ok(if frozen {
                 ExitCode::from(1)
@@ -407,10 +409,11 @@ fn set_protection(target: &Target, on: bool) -> Result<ExitCode> {
     }
     if on {
         println!(
-            "\n{changed} file(s) are now immutable. Tools that edit them will fail until you run `execlock unprotect`."
+            "\n{} now immutable. Tools that edit them will fail until you run `execlock unprotect`.",
+            plural(changed, "file is", "files are")
         );
     } else {
-        println!("\n{changed} file(s) unprotected.");
+        println!("\n{} unprotected.", plural(changed, "file", "files"));
     }
     Ok(if failed > 0 {
         ExitCode::from(1)
@@ -507,9 +510,9 @@ fn print_scan(res: &ScanResult) {
     }
     print_findings(&res.findings);
     println!(
-        "{} auto-exec entries in {} files.",
-        res.entry_count(),
-        shown
+        "{} in {}.",
+        plural(res.entry_count(), "auto-exec entry", "auto-exec entries"),
+        plural(shown, "file", "files")
     );
     let suspicious = res
         .findings
@@ -518,12 +521,18 @@ fn print_scan(res: &ScanResult) {
         .count();
     if suspicious > 0 {
         println!(
-            "{suspicious} suspicious finding(s) at medium or high severity: review them above."
+            "{} at medium or high severity: review {} above.",
+            plural(suspicious, "suspicious finding", "suspicious findings"),
+            if suspicious == 1 { "it" } else { "them" }
         );
     }
     if res.unreadable > 0 {
         println!("note: {} paths could not be read.", res.unreadable);
     }
+}
+
+fn plural(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
 }
 
 fn print_findings(findings: &[Finding]) {

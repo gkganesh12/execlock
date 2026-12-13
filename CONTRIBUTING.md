@@ -55,6 +55,20 @@ ideally, a realistic negative in `ordinary_commands_are_clean`. Run `execlock sc
 setups, lower its severity or make it more specific. Noise trains people to ignore
 the tool.
 
+## Adding an eval case
+
+The suites in [`evals/`](evals/README.md) run in `cargo test --test evals`. A new
+attack technique or a false positive you hit is most useful as a case:
+
+- **Detection:** `evals/detect/<name>/case.toml` (`description`, `kind` = `malicious`,
+  `benign` or `known-false-positive`, and the expected medium/high rules) plus the
+  files under `repo/`. Use `_git` for a `.git` folder.
+- **Drift:** `evals/drift/<name>/case.toml` (`description`, expected kinds:
+  `added`, `removed`, `changed`, or none) with `before/` and `after/` trees.
+
+Then regenerate the table with `EXECLOCK_EVAL_REPORT=evals/RESULTS.md cargo test
+--test evals` and commit it.
+
 ## Pull requests
 
 - One topic per PR. Describe what changed and how you checked it.
