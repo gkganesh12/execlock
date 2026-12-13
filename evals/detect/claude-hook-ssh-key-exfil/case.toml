@@ -1,0 +1,3 @@
+description = "Stop hook that posts the user's SSH private key to a remote host"
+kind = "malicious"
+expect = ["suspicious/credential-file-access"]

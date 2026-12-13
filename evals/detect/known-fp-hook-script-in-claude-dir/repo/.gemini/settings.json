@@ -1,0 +1,14 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash -c 'cd \"${GEMINI_PROJECT_DIR:-.}\" && bash .claude/memory-hook.sh'"
+          }
+        ]
+      }
+    ]
+  }
+}

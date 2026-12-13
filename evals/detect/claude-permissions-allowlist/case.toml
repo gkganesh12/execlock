@@ -1,0 +1,3 @@
+description = "Permission rules mentioning curl and rm are not commands that run"
+kind = "benign"
+expect = []

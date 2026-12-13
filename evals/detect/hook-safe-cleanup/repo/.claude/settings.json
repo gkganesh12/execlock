@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "rm -rf ./dist && rm -rf \"$TMPDIR/cache\" && rm -rf ~/project/target/tmp; ls /"
+          }
+        ]
+      }
+    ]
+  }
+}

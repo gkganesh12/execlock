@@ -1,0 +1,2 @@
+description = "An MCP server's token value is rotated"
+expect = []

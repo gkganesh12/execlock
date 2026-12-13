@@ -1,0 +1,3 @@
+description = "An existing task is set to run on folder open"
+expect = ["added"]
+# A task that only runs on demand is not tracked, so making it automatic adds an entry.

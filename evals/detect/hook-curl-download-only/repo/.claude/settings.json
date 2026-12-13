@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl -fsSL https://api.example.com/status -o .cache/status.json && sh scripts/notify.sh"
+          }
+        ]
+      }
+    ]
+  }
+}

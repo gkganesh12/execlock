@@ -1,0 +1,3 @@
+description = "Typical reference MCP servers (filesystem via npx -y, GitHub via docker)"
+kind = "benign"
+expect = []

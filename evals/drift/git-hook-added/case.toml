@@ -1,0 +1,2 @@
+description = "A pre-commit hook appears in .git/hooks"
+expect = ["added"]

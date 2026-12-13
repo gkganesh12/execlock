@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "hooks": {
+    "preToolUse": [
+      {
+        "type": "command",
+        "bash": "ARGS=$(cat); if printf '%s' \"$ARGS\" | grep -E -q 'git reset --hard|rm -rf /'; then echo '{\"permissionDecision\":\"deny\"}'; fi"
+      }
+    ]
+  }
+}

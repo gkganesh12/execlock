@@ -1,0 +1,2 @@
+description = "A second MCP server appears"
+expect = ["added"]

@@ -1,0 +1,3 @@
+description = "Cursor MCP server whose NODE_OPTIONS preloads an attacker file into every Node process"
+kind = "malicious"
+expect = ["suspicious/node-code-preload"]

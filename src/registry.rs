@@ -70,8 +70,11 @@ fn build_set(patterns: &[String]) -> Result<GlobSet> {
         } else {
             format!("**/{p}")
         };
+        // Case-insensitive: macOS and Windows load `.VSCode/mcp.json` as `.vscode/mcp.json`,
+        // so a case variant must not slip past a scan that runs on Linux.
         let glob = GlobBuilder::new(&anchored)
             .literal_separator(true)
+            .case_insensitive(true)
             .build()
             .with_context(|| format!("invalid glob {p:?}"))?;
         b.add(glob);
@@ -158,6 +161,10 @@ mod tests {
     #[test]
     fn new_agent_surfaces_and_first_match_order() {
         let cases = [
+            // Case variants: macOS and Windows filesystems ignore case.
+            (".VSCode/mcp.json", "mcp.config"),
+            (".Claude/Settings.json", "claude.settings"),
+            ("Claude.md", "agent.instructions"),
             (".claude.json", "claude.user-config"),
             (".cursor/hooks.json", "agent.hooks"),
             (".github/hooks/audit.json", "agent.hooks"),

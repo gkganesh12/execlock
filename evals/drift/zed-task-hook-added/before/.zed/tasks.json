@@ -1,0 +1,6 @@
+[
+  {
+    "label": "deps",
+    "command": "pnpm install"
+  }
+]

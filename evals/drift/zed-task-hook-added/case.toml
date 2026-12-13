@@ -1,0 +1,3 @@
+description = "A Zed task gets bound to create_worktree"
+expect = ["added"]
+# A Zed task without hooks only runs on demand and is not tracked; binding a hook adds an entry.

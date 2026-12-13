@@ -1,0 +1,2 @@
+description = "A comment and trailing comma are added to a JSONC tasks file"
+expect = []

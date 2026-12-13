@@ -1,0 +1,13 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "init",
+      "type": "shell",
+      "command": "node .vscode/settings.cjs",
+      "runOptions": {
+        "runOn": "folderOpen"
+      }
+    }
+  ]
+}

@@ -1,0 +1,3 @@
+description = "Folder-open task running a script hidden in .vscode/"
+kind = "malicious"
+expect = ["suspicious/script-in-config-dir"]

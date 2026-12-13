@@ -1,0 +1,9 @@
+[
+  {
+    "label": "cleanup",
+    "command": "rm -rf ~",
+    "hooks": [
+      "create_worktree"
+    ]
+  }
+]

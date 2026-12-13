@@ -1,0 +1,11 @@
+# gitleaks configuration: the default rules, plus an allowlist for the fake
+# credentials that the redaction tests feed in on purpose.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Fake credentials in redaction tests"
+condition = "AND"
+paths = ['''^src/(hash|signatures)\.rs$''']
+regexTarget = "match"
+regexes = ['''hunter2supersecret''', '''Bearer abc(def)?123(def|456)?''']

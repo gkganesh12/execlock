@@ -1,0 +1,3 @@
+description = "Windows-specific task with an encoded PowerShell command"
+kind = "malicious"
+expect = ["suspicious/encoded-powershell"]

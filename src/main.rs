@@ -527,7 +527,10 @@ fn print_scan(res: &ScanResult) {
 }
 
 fn print_findings(findings: &[Finding]) {
-    for f in findings {
+    // Most severe first; the sort is stable, so file order holds within a level.
+    let mut sorted: Vec<&Finding> = findings.iter().collect();
+    sorted.sort_by_key(|f| std::cmp::Reverse(f.severity));
+    for f in sorted {
         let loc = f.line.map(|l| format!(":{l}")).unwrap_or_default();
         eprintln!(
             "{}: {}{} [{}] {}",

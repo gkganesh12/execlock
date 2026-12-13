@@ -40,6 +40,12 @@ description = "touches a credential store (cloud, npm, git, SSH or GitHub CLI to
 pattern = '(\.aws/credentials|\.npmrc|\.pypirc|\.git-credentials|\.ssh/id_[a-z0-9]+|\.config/gh/hosts\.yml|\.docker/config\.json|\.kube/config)'
 
 [[signature]]
+id = "env-file-upload"
+severity = "high"
+description = "sends a .env file over the network with curl or wget"
+pattern = '''\b(curl|wget)\b[^\n]*(@|--upload-file[\s=]+|-T\s+|--post-file[\s=]+)["']?[^\s"']*\.env(\.[A-Za-z0-9_-]+)?(["'\s]|$)'''
+
+[[signature]]
 id = "encoded-powershell"
 severity = "high"
 description = "runs an encoded PowerShell command"

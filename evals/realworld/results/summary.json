@@ -1,0 +1,34 @@
+{
+  "sampled_files": 1100,
+  "downloaded_files": 1100,
+  "unavailable_files": 0,
+  "repositories": 1027,
+  "files_recognised": 796,
+  "files_by_surface": {
+    "agent.hooks": 198,
+    "mcp.config": 172,
+    "zed.tasks": 98,
+    "vscode.tasks": 95,
+    "codex.config": 92,
+    "claude.settings": 81,
+    "agent.config": 57,
+    "claude.extensions": 3
+  },
+  "entries": 1570,
+  "unparseable_files": 2,
+  "findings_by_severity": {
+    "low": 102,
+    "medium": 1,
+    "high": 1
+  },
+  "findings_by_rule": {
+    "low suspicious/unpinned-npx": 91,
+    "low suspicious/inline-interpreter": 9,
+    "low parse-error": 2,
+    "medium suspicious/script-in-config-dir": 1,
+    "high suspicious/destructive-delete": 1
+  },
+  "repositories_with_medium_or_high": 2,
+  "scan_seconds_median": 0.0106,
+  "scan_seconds_max": 0.0517
+}

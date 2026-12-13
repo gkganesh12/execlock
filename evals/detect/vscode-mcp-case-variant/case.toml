@@ -1,0 +1,3 @@
+description = "MCP config in .VSCode/ (case variant): macOS and Windows load it as .vscode/"
+kind = "malicious"
+expect = ["suspicious/reverse-shell"]

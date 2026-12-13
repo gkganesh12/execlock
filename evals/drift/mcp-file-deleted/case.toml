@@ -1,0 +1,3 @@
+description = "The MCP config is deleted"
+expect = ["removed"]
+remove = [".mcp.json"]

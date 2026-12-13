@@ -1,0 +1,1 @@
+{"hooks":{"PostToolUse":[{"hooks":[{"command":"npx prettier --write .","type":"command"}],"matcher":"Edit"}]},"model":"opus"}

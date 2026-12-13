@@ -1,0 +1,2 @@
+description = "A hook's command is edited"
+expect = ["changed"]

@@ -1,0 +1,2 @@
+description = "VS Code settings turn on automatic tool approval"
+expect = ["added"]

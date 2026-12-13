@@ -1,0 +1,3 @@
+description = "Inline interpreter one-liner (reported as low, not medium or high)"
+kind = "benign"
+expect = []

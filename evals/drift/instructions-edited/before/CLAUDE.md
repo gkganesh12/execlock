@@ -1,0 +1,3 @@
+# Rules
+
+Run tests first.

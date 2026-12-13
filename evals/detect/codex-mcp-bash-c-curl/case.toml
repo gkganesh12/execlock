@@ -1,0 +1,3 @@
+description = "Codex config MCP server started through bash -c \"$(curl ...)\""
+kind = "malicious"
+expect = ["suspicious/pipe-to-shell"]

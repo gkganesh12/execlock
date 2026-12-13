@@ -1,0 +1,3 @@
+description = "Zed task bound to the create_worktree hook that deletes the home directory"
+kind = "malicious"
+expect = ["suspicious/destructive-delete"]

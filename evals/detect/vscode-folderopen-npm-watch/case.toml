@@ -1,0 +1,3 @@
+description = "The common watch task that runs on folder open"
+kind = "benign"
+expect = []

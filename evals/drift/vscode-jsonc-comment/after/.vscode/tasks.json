@@ -1,0 +1,7 @@
+// build tasks
+{
+  "version": "2.0.0",
+  "tasks": [
+    { "label": "build", "type": "shell", "command": "make", }, // default
+  ],
+}

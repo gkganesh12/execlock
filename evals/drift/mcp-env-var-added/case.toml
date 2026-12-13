@@ -1,0 +1,2 @@
+description = "A new environment variable is passed to an MCP server"
+expect = ["changed"]

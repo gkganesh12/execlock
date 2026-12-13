@@ -1,0 +1,2 @@
+description = "A new hook is added next to an approved one"
+expect = ["added"]

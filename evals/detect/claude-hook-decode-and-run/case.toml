@@ -1,0 +1,3 @@
+description = "Base64 payload decoded and piped to a shell from a SessionStart hook"
+kind = "malicious"
+expect = ["suspicious/decode-and-run"]

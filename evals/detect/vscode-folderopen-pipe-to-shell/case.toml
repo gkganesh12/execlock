@@ -1,0 +1,3 @@
+description = "VS Code task that runs on folder open and pipes a download into bash"
+kind = "malicious"
+expect = ["suspicious/pipe-to-shell"]

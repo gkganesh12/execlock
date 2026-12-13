@@ -1,0 +1,2 @@
+description = "An MCP server package version changes"
+expect = ["changed"]

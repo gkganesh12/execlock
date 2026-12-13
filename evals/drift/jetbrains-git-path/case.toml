@@ -1,0 +1,2 @@
+description = "JetBrains PATH_TO_GIT points at a different binary"
+expect = ["changed"]

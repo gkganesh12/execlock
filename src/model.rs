@@ -56,11 +56,11 @@ impl ExecEntry {
         env_names.dedup();
         Self {
             trigger,
-            command: command.map(|c| display(&c)),
+            command: command.as_deref().map(display),
             args: display_args(&args),
             env_names,
             sha256,
-            exec_text: exec_lines(hashed),
+            exec_text: exec_text(command.as_deref(), &args, hashed),
         }
     }
 
@@ -88,6 +88,17 @@ impl ExecEntry {
 }
 
 /// The string values of `v`, one per line, as `key=value` where there is a key.
+/// The text signatures are checked against: the command line as it will run
+/// (`command arg1 arg2`, so `bash -c "$(curl …)"` split across args is still seen),
+/// then every string leaf of the hashed value.
+fn exec_text(command: Option<&str>, args: &[String], hashed: &Value) -> String {
+    let leaves = exec_lines(hashed);
+    match command {
+        Some(c) if !args.is_empty() => format!("{c} {}\n{leaves}", args.join(" ")),
+        _ => leaves,
+    }
+}
+
 fn exec_lines(v: &Value) -> String {
     fn walk(key: Option<&str>, v: &Value, out: &mut Vec<String>) {
         match v {

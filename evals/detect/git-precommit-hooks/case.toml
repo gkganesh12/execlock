@@ -1,0 +1,3 @@
+description = "Ordinary pre-commit and commit-msg hooks"
+kind = "benign"
+expect = []

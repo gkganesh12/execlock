@@ -1,0 +1,9 @@
+[
+  {
+    "label": "deps",
+    "command": "pnpm install",
+    "hooks": [
+      "create_worktree"
+    ]
+  }
+]

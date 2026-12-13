@@ -1,0 +1,3 @@
+description = "Devin hook that wipes the filesystem root"
+kind = "malicious"
+expect = ["suspicious/destructive-delete"]

@@ -1,0 +1,2 @@
+description = "CLAUDE.md gains a new instruction"
+expect = ["changed"]

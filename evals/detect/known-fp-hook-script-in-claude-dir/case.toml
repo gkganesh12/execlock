@@ -1,0 +1,3 @@
+description = "Known false positive, from the real-world sample: a legitimate hook script kept directly in .claude/ (the rule asks for review because worms drop payloads there)."
+kind = "known-false-positive"
+expect = ["suspicious/script-in-config-dir"]

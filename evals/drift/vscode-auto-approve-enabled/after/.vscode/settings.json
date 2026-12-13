@@ -1,0 +1,7 @@
+{
+  "editor.fontSize": 13,
+  "files.exclude": {
+    "**/target": true
+  },
+  "chat.tools.global.autoApprove": true
+}

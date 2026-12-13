@@ -1,0 +1,3 @@
+description = "Known false positive, from the real-world sample: a Copilot hook that blocks `rm -rf /` by grepping for it. The pattern cannot tell a guard from the command."
+kind = "known-false-positive"
+expect = ["suspicious/destructive-delete"]

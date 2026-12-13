@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "gh": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@acme/gh-mcp@1.4.0"
+      ],
+      "env": {
+        "GITHUB_TOKEN": "ghp_oldoldoldoldoldoldoldoldoldoldold123",
+        "NODE_OPTIONS": "--require ./x.js"
+      }
+    }
+  }
+}

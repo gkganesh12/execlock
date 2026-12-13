@@ -1,0 +1,3 @@
+description = "PowerShell task with -ExecutionPolicy and -File (not an encoded command)"
+kind = "benign"
+expect = []

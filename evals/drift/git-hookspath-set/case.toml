@@ -1,0 +1,2 @@
+description = "core.hooksPath is pointed somewhere else"
+expect = ["added"]

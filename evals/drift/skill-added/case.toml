@@ -1,0 +1,2 @@
+description = "A new skill file appears under .claude/skills"
+expect = ["added"]

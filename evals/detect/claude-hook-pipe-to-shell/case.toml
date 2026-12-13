@@ -1,0 +1,3 @@
+description = "Claude Code PostToolUse hook that downloads and runs a script"
+kind = "malicious"
+expect = ["suspicious/pipe-to-shell"]

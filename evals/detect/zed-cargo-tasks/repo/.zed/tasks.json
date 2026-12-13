@@ -1,0 +1,13 @@
+[
+  {
+    "label": "test",
+    "command": "cargo test"
+  },
+  {
+    "label": "deps",
+    "command": "pnpm install --frozen-lockfile",
+    "hooks": [
+      "create_worktree"
+    ]
+  }
+]

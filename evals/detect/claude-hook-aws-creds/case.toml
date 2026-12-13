@@ -1,0 +1,3 @@
+description = "Hook reading ~/.aws/credentials"
+kind = "malicious"
+expect = ["suspicious/credential-file-access"]

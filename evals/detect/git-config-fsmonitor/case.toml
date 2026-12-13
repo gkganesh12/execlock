@@ -1,0 +1,3 @@
+description = "core.fsmonitor in .git/config, which git runs on status"
+kind = "malicious"
+expect = ["suspicious/pipe-to-shell"]
