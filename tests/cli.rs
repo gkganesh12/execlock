@@ -251,3 +251,41 @@ fn git_hooks_are_pinned_but_samples_ignored() {
         .stdout(predicate::str::contains(".git/hooks/post-checkout"))
         .stdout(predicate::str::contains("pre-commit.sample").not());
 }
+
+/// The MCP server over real stdio: one JSON reply per request line, nothing else on
+/// stdout, and the worm in an attacked repo shows up as drift.
+#[test]
+fn mcp_server_reports_drift_over_stdio() {
+    let dir = clean_repo();
+    lock(dir.path());
+    inject_worm(dir.path());
+    let meta = r#""_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}"#;
+    let input = format!(
+        "{{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"server/discover\",\"params\":{{{meta}}}}}\n\
+         {{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}}\n\
+         {{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{{\"name\":\"verify\",\"arguments\":{{}},{meta}}}}}\n"
+    );
+    let out = assert_cmd::Command::new(env!("CARGO_BIN_EXE_execlock"))
+        .args(["mcp", "--root"])
+        .arg(dir.path())
+        .write_stdin(input)
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    let replies: Vec<serde_json::Value> = stdout
+        .lines()
+        .map(|l| serde_json::from_str(l).expect("every stdout line is a JSON-RPC message"))
+        .collect();
+    assert_eq!(replies.len(), 2, "no reply to the notification");
+    assert_eq!(replies[0]["result"]["supportedVersions"][0], "2026-07-28");
+    let verify = &replies[1]["result"];
+    assert_eq!(verify["isError"], false);
+    assert_eq!(verify["structuredContent"]["status"], "drift");
+    // The MCP tools are read-only: the lockfile is untouched.
+    bin()
+        .args(["verify", "--frozen"])
+        .current_dir(dir.path())
+        .assert()
+        .code(1);
+}

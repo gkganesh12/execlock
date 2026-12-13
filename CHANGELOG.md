@@ -8,6 +8,11 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- `execlock mcp`: a read-only MCP server (stdio) with `scan`, `verify` and
+  `check_config` tools, so AI agents can check a repository before trusting it and
+  a config file before writing it. It speaks MCP 2026-07-28 and the earlier
+  handshake revisions back to 2024-11-05, and has no tool that writes `agent.lock`.
+  Setup: `docs/mcp.md`.
 - Homebrew: `brew install gkganesh12/tap/execlock`. The formula now uses the
   per-architecture macOS archives, and the release workflow lints it with
   `brew style`.

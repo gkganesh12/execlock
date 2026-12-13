@@ -188,6 +188,21 @@ repos:
 lockfile without trusting the pull request, GitLab and other CI systems, and
 watching a whole machine.
 
+## Let your agent check before it trusts or writes
+
+`execlock mcp` is a read-only [MCP](https://modelcontextprotocol.io) server. With it,
+Claude Code, Cursor, VS Code, Codex and other agents can ask what a repository runs
+automatically (`scan`), whether that matches `agent.lock` (`verify`), and what a config
+file would run before they write it (`check_config`).
+
+```bash
+claude mcp add --scope user execlock -- execlock mcp
+```
+
+It has no tool that writes `agent.lock`: an agent cannot approve its own changes.
+[docs/mcp.md](docs/mcp.md) has setup for each client and what the server does not
+protect against.
+
 ## How well it works
 
 Measured, with the method and the misses written down in [evals/](evals/README.md):

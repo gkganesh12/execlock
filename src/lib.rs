@@ -4,6 +4,7 @@
 //! reduce each file to canonical [`model::ExecEntry`]s (hashing only executable fields),
 //! [`scan`] walks a tree, [`lockfile`] persists the approved set, [`diff`] compares,
 //! and [`watch`] re-checks changed files and can revert them from the [`store`].
+//! [`mcp`] serves the read-only checks to AI agents over the Model Context Protocol.
 
 pub mod attribution;
 pub mod diff;
@@ -12,6 +13,7 @@ pub mod fsutil;
 pub mod hash;
 pub mod jsonc;
 pub mod lockfile;
+pub mod mcp;
 pub mod model;
 pub mod notify;
 pub mod parsers;
