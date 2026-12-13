@@ -44,10 +44,15 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
         run: |
-          pipx install cargo-zigbuild==0.25.0
+          # cargo-zigbuild's PyPI package brings Zig (the ziglang wheel) and finds it
+          # through `python3 -m ziglang`, so the venv's python must be first on PATH.
+          python3 -m venv "$RUNNER_TEMP/zigbuild"
+          "$RUNNER_TEMP/zigbuild/bin/pip" install --quiet cargo-zigbuild==0.25.0
+          export PATH="$RUNNER_TEMP/zigbuild/bin:$PATH"
           cargo zigbuild --release --locked --target "$TARGET"
       - name: Build
         if: ${{ !matrix.zig }}
+        shell: bash
         env:
           TARGET: ${{ matrix.target }}
         run: cargo build --release --locked --target "$TARGET"

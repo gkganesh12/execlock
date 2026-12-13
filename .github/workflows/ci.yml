@@ -94,7 +94,7 @@ jobs:
           echo '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo done"}]}]}}' > "$RUNNER_TEMP/fx/.claude/settings.json"
           cargo run --locked -q -- lock "$RUNNER_TEMP/fx"
       - name: Action passes on a clean fixture
-        uses: ./
+        uses: $/
         with:
           path: ${{ runner.temp }}/fx
           sarif: ""
@@ -103,7 +103,7 @@ jobs:
       - name: Action fails on drift
         id: drift
         continue-on-error: true
-        uses: ./
+        uses: $/
         with:
           path: ${{ runner.temp }}/fx
           sarif: ${{ runner.temp }}/out.sarif
