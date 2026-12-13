@@ -61,7 +61,14 @@ changes. For sandboxing agents themselves, see projects like
 
 ## Install
 
-macOS and Linux (x86_64 and arm64; static binaries, checksum-verified):
+Homebrew (macOS and Linux):
+
+```bash
+brew install gkganesh12/tap/execlock
+```
+
+Or the install script (macOS and Linux, x86_64 and arm64; static binaries,
+checksum-verified):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/gkganesh12/execlock/main/install.sh | sh
@@ -180,6 +187,21 @@ repos:
 [docs/ci.md](docs/ci.md) covers SARIF upload to code scanning, requiring a signed
 lockfile without trusting the pull request, GitLab and other CI systems, and
 watching a whole machine.
+
+## Let your agent check before it trusts or writes
+
+`execlock mcp` is a read-only [MCP](https://modelcontextprotocol.io) server. With it,
+Claude Code, Cursor, VS Code, Codex and other agents can ask what a repository runs
+automatically (`scan`), whether that matches `agent.lock` (`verify`), and what a config
+file would run before they write it (`check_config`).
+
+```bash
+claude mcp add --scope user execlock -- execlock mcp
+```
+
+It has no tool that writes `agent.lock`: an agent cannot approve its own changes.
+[docs/mcp.md](docs/mcp.md) has setup for each client and what the server does not
+protect against.
 
 ## How well it works
 

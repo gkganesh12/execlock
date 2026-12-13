@@ -3,12 +3,17 @@
 class Execlock < Formula
   desc "Pin and guard the files AI coding agents and IDEs execute automatically"
   homepage "https://github.com/gkganesh12/execlock"
-  version "@VERSION@"
   license "Apache-2.0"
 
   on_macos do
-    url "https://github.com/gkganesh12/execlock/releases/download/v@VERSION@/execlock-universal-apple-darwin.tar.gz"
-    sha256 "@SHA_MACOS@"
+    on_intel do
+      url "https://github.com/gkganesh12/execlock/releases/download/v@VERSION@/execlock-x86_64-apple-darwin.tar.gz"
+      sha256 "@SHA_MACOS_X86_64@"
+    end
+    on_arm do
+      url "https://github.com/gkganesh12/execlock/releases/download/v@VERSION@/execlock-aarch64-apple-darwin.tar.gz"
+      sha256 "@SHA_MACOS_AARCH64@"
+    end
   end
 
   on_linux do

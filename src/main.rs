@@ -12,7 +12,7 @@ use execlock::registry::Registry;
 use execlock::scan::{ScanResult, scan};
 use execlock::store::Store;
 use execlock::watch::WatchOptions;
-use execlock::{attribution, notify, protect, sarif, signatures, signing, watch};
+use execlock::{attribution, mcp, notify, protect, sarif, signatures, signing, watch};
 
 /// Pin and guard the files AI coding agents and IDEs execute automatically.
 #[derive(Parser)]
@@ -112,6 +112,12 @@ enum Cmd {
     },
     /// Show which capabilities work on this machine
     Doctor,
+    /// Serve read-only scan/verify/check tools to AI agents (MCP over stdio)
+    Mcp {
+        /// Directory that relative paths resolve against [default: current directory]
+        #[arg(long)]
+        root: Option<PathBuf>,
+    },
 }
 
 struct Ctx {
@@ -335,6 +341,17 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Cmd::Unprotect { target } => set_protection(&target, false),
         Cmd::Doctor => {
             doctor();
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Mcp { root } => {
+            let cwd = match root {
+                Some(r) => r,
+                None => std::env::current_dir().context("reading the current directory")?,
+            };
+            let cwd = dunce::canonicalize(&cwd)
+                .with_context(|| format!("cannot open {}", cwd.display()))?;
+            let stdin = std::io::stdin();
+            mcp::serve(stdin.lock(), std::io::stdout().lock(), cwd)?;
             Ok(ExitCode::SUCCESS)
         }
     }
