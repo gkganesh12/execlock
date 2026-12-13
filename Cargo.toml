@@ -1,0 +1,32 @@
+[package]
+name = "execlock"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "Pin and guard the files AI coding agents and IDEs execute automatically (hooks, folder-open tasks, MCP servers, git hooks)."
+license = "Apache-2.0"
+readme = "README.md"
+keywords = ["security", "ai-agents", "supply-chain", "mcp", "claude-code"]
+categories = ["command-line-utilities", "development-tools"]
+
+[dependencies]
+anyhow = "1.0.105"
+clap = { version = "4.6.10", features = ["derive"] }
+globset = "0.4.22"
+notify = "9.0.0"
+regex = "1.13.2"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+toml = "1.2.3"
+walkdir = "2"
+
+[dev-dependencies]
+assert_cmd = "2.2.2"
+predicates = "3.1.4"
+tempfile = "3.27.0"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

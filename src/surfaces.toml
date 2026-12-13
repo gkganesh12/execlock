@@ -1,0 +1,98 @@
+# Auto-exec surfaces execlock knows about.
+#
+# Each glob is matched against the path relative to the scan root, at any depth
+# (it is prefixed with `**/`), so `--home` also finds every repo under your home.
+# `*` does not cross `/`; use `**` for nested paths. First match wins.
+#
+# To support a new agent, add a [[surface]] here. Parsers:
+#   claude_settings, vscode_tasks, vscode_settings, vscode_workspace, mcp_json,
+#   codex_toml, git_config, vscode_extension, instructions, whole_file
+
+[[surface]]
+id = "claude.settings"
+agent = "Claude Code"
+parser = "claude_settings"
+globs = [".claude/settings.json", ".claude/settings.local.json"]
+
+[[surface]]
+id = "claude.extensions"
+agent = "Claude Code"
+parser = "whole_file"
+globs = [".claude/skills/**", ".claude/commands/**", ".claude/agents/**", ".claude/hooks/**"]
+
+[[surface]]
+id = "mcp.config"
+agent = "MCP clients (Claude Code, Cursor, VS Code, Gemini CLI, Windsurf)"
+parser = "mcp_json"
+globs = [
+  ".mcp.json",
+  ".cursor/mcp.json",
+  ".vscode/mcp.json",
+  ".gemini/settings.json",
+  ".codeium/windsurf/mcp_config.json",
+]
+
+[[surface]]
+id = "codex.config"
+agent = "Codex CLI"
+parser = "codex_toml"
+globs = [".codex/config.toml"]
+
+[[surface]]
+id = "vscode.tasks"
+agent = "VS Code / Cursor / Windsurf"
+parser = "vscode_tasks"
+globs = [".vscode/tasks.json"]
+
+[[surface]]
+id = "vscode.settings"
+agent = "VS Code / Cursor / Windsurf"
+parser = "vscode_settings"
+globs = [".vscode/settings.json"]
+
+[[surface]]
+id = "vscode.workspace"
+agent = "VS Code / Cursor / Windsurf"
+parser = "vscode_workspace"
+globs = ["*.code-workspace"]
+
+[[surface]]
+id = "ide.extension"
+agent = "VS Code-family extensions"
+parser = "vscode_extension"
+globs = [
+  ".vscode/extensions/*/package.json",
+  ".vscode-oss/extensions/*/package.json",
+  ".cursor/extensions/*/package.json",
+  ".windsurf/extensions/*/package.json",
+]
+
+[[surface]]
+id = "agent.instructions"
+agent = "Coding agents (rules and instruction files)"
+parser = "instructions"
+globs = [
+  "CLAUDE.md",
+  "CLAUDE.local.md",
+  "AGENTS.md",
+  "GEMINI.md",
+  ".cursorrules",
+  ".windsurfrules",
+  ".clinerules",
+  ".cursor/rules/**",
+  ".github/copilot-instructions.md",
+  ".github/instructions/**",
+]
+
+[[surface]]
+id = "git.hooks"
+agent = "git"
+parser = "whole_file"
+globs = [".git/hooks/*"]
+exclude = [".git/hooks/*.sample"]
+
+[[surface]]
+id = "git.config"
+agent = "git"
+parser = "git_config"
+globs = [".git/config"]

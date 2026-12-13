@@ -1,0 +1,29 @@
+name: execlock verify
+description: Fail the build when files that AI coding agents run automatically differ from agent.lock.
+branding:
+  icon: lock
+  color: gray-dark
+inputs:
+  path:
+    description: Directory to verify
+    default: "."
+  sarif:
+    description: Where to write SARIF output (empty to skip)
+    default: execlock.sarif
+runs:
+  using: composite
+  steps:
+    - name: Install execlock
+      shell: bash
+      run: cargo install --locked --path "$GITHUB_ACTION_PATH"
+    - name: Verify agent.lock
+      shell: bash
+      env:
+        EXECLOCK_PATH: ${{ inputs.path }}
+        EXECLOCK_SARIF: ${{ inputs.sarif }}
+      run: |
+        if [ -n "$EXECLOCK_SARIF" ]; then
+          execlock verify --frozen --sarif "$EXECLOCK_SARIF" "$EXECLOCK_PATH"
+        else
+          execlock verify --frozen "$EXECLOCK_PATH"
+        fi
