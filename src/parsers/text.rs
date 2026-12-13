@@ -1,6 +1,6 @@
 //! Plain-text helpers: hidden Unicode detection and one-line summaries.
 
-use crate::model::Finding;
+use crate::model::{Finding, Severity};
 
 /// Name of an invisible or bidirectional character that can hide instructions from a
 /// human reviewer (Rules File Backdoor, GlassWorm), or `None` for ordinary characters.
@@ -40,6 +40,7 @@ pub fn hidden_unicode_findings(path: &str, text: &str) -> Vec<Finding> {
             path: path.to_string(),
             line: Some(idx + 1),
             rule: "hidden-unicode".into(),
+            severity: Severity::Medium,
             message: format!(
                 "{count} invisible or bidirectional character(s): {}",
                 codes.join(", ")
@@ -47,6 +48,17 @@ pub fn hidden_unicode_findings(path: &str, text: &str) -> Vec<Finding> {
         });
     }
     out
+}
+
+/// True for files that are executed rather than read: a shebang or a script extension.
+pub fn is_script(path: &str, text: &str) -> bool {
+    const EXT: &[&str] = &[
+        ".sh", ".bash", ".zsh", ".fish", ".js", ".mjs", ".cjs", ".ts", ".py", ".rb", ".pl", ".ps1",
+    ];
+    let lower = path.to_ascii_lowercase();
+    text.starts_with("#!")
+        || EXT.iter().any(|e| lower.ends_with(e))
+        || !lower.rsplit('/').next().unwrap_or("").contains('.')
 }
 
 /// First meaningful line of a script, for display next to a whole-file hash.

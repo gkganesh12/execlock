@@ -2,17 +2,32 @@
 #
 # Each glob is matched against the path relative to the scan root, at any depth
 # (it is prefixed with `**/`), so `--home` also finds every repo under your home.
-# `*` does not cross `/`; use `**` for nested paths. First match wins.
+# `*` does not cross `/`; use `**` for nested paths. First match wins, so put
+# specific surfaces (a hooks folder) before broad ones (a rules folder).
 #
-# To support a new agent, add a [[surface]] here. Parsers:
-#   claude_settings, vscode_tasks, vscode_settings, vscode_workspace, mcp_json,
-#   codex_toml, git_config, vscode_extension, instructions, whole_file
+# Only add a surface whose file location and format you have checked against the
+# tool's own docs or source; put the link in a comment. See CONTRIBUTING.md.
+#
+# Parsers:
+#   claude_settings, claude_json, vscode_tasks, vscode_settings, vscode_workspace,
+#   mcp_json, codex_toml, git_config, vscode_extension, hooks_file, agent_config,
+#   zed_settings, zed_tasks, opencode_config, jetbrains_workspace, instructions,
+#   whole_file
+
+# ---------------------------------------------------------------- Claude Code
+# https://code.claude.com/docs/en/settings, /hooks, /mcp
 
 [[surface]]
 id = "claude.settings"
-agent = "Claude Code"
+agent = "Claude Code (hooks also run by Copilot and Devin)"
 parser = "claude_settings"
 globs = [".claude/settings.json", ".claude/settings.local.json"]
+
+[[surface]]
+id = "claude.user-config"
+agent = "Claude Code (~/.claude.json: user and per-project MCP servers)"
+parser = "claude_json"
+globs = [".claude.json"]
 
 [[surface]]
 id = "claude.extensions"
@@ -20,16 +35,38 @@ agent = "Claude Code"
 parser = "whole_file"
 globs = [".claude/skills/**", ".claude/commands/**", ".claude/agents/**", ".claude/hooks/**"]
 
+# ------------------------------------------------------------------ MCP configs
+
 [[surface]]
 id = "mcp.config"
-agent = "MCP clients (Claude Code, Cursor, VS Code, Gemini CLI, Windsurf)"
+agent = "MCP clients"
 parser = "mcp_json"
 globs = [
+  # Claude Code project scope; also read by VS Code Copilot (workspace root)
   ".mcp.json",
+  # Cursor / Grok Build: docs.grok.com/build/agents-window/mcp (project and ~/)
   ".cursor/mcp.json",
+  # VS Code Local harness (servers format), deprecated Feb 2027
   ".vscode/mcp.json",
-  ".gemini/settings.json",
+  # VS Code user profile mcp.json (microsoft/vscode userDataProfile.ts)
+  "Code/User/mcp.json",
+  "Code/User/profiles/*/mcp.json",
+  # VS Code Copilot harness user file: code.visualstudio.com/docs/agents/reference/mcp-configuration
+  ".copilot/mcp-config.json",
+  # Claude Desktop (listed by VS Code MCP discovery)
+  "Claude/claude_desktop_config.json",
+  # Windsurf (legacy path) and Devin Desktop: docs.devin.ai/cli/extensibility/mcp/configuration
   ".codeium/windsurf/mcp_config.json",
+  ".devin/mcp_config.json",
+  ".devin/mcp_config.local.json",
+  "devin/mcp_config.json",
+  # Kiro: kiro.dev/docs/mcp/configuration (workspace and ~/)
+  ".kiro/settings/mcp.json",
+  # Roo Code project file: docs.roocode.com/features/mcp/using-mcp-in-roo
+  ".roo/mcp.json",
+  # Cline: docs.cline.bot/mcp/configuring-mcp-servers (current and pre-migration paths)
+  ".cline/data/settings/cline_mcp_settings.json",
+  "Documents/Cline/MCP/cline_mcp_settings.json",
 ]
 
 [[surface]]
@@ -38,17 +75,97 @@ agent = "Codex CLI"
 parser = "codex_toml"
 globs = [".codex/config.toml"]
 
+# ----------------------------------------------------------- Agent hook files
+
+[[surface]]
+id = "agent.hooks"
+agent = "Agent hooks (Cursor, Copilot, Devin, Kiro)"
+parser = "hooks_file"
+globs = [
+  # Cursor / Grok Build: docs.grok.com/build/agents-window/hooks
+  ".cursor/hooks.json",
+  # VS Code Copilot: code.visualstudio.com/docs/agent-customization/hooks
+  ".github/hooks/*.json",
+  ".copilot/hooks/*.json",
+  # Devin: docs.devin.ai/cli/extensibility/hooks/overview
+  ".devin/hooks.v1.json",
+  # Kiro (IDE 1.0 / CLI V3): kiro.dev/docs/hooks
+  ".kiro/hooks/*.json",
+]
+
+[[surface]]
+id = "agent.hooks-legacy"
+agent = "Kiro IDE 0.x hooks (format not documented; pinned as a whole file)"
+parser = "whole_file"
+globs = [".kiro/hooks/*.kiro.hook"]
+
+[[surface]]
+id = "agent.config"
+agent = "Agent settings with hooks and MCP (Gemini CLI, Devin, Copilot)"
+parser = "agent_config"
+globs = [
+  # Gemini CLI: google-gemini/gemini-cli docs/reference/configuration.md
+  ".gemini/settings.json",
+  # Devin: docs.devin.ai/cli/extensibility/hooks/overview
+  ".devin/config.json",
+  "devin/config.json",
+  # VS Code Copilot: code.visualstudio.com/docs/agent-customization/hooks
+  ".github/copilot/settings.json",
+  ".github/copilot/settings.local.json",
+  ".copilot/settings.json",
+]
+
+[[surface]]
+id = "cline.hooks"
+agent = "Cline (hook files are executables named after the event)"
+parser = "whole_file"
+globs = [".clinerules/hooks/*", ".cline/hooks/*", "Documents/Cline/Hooks/*"]
+
+# --------------------------------------------------------- Plugins (run as code)
+
+[[surface]]
+id = "agent.plugins"
+agent = "Agent plugins loaded as code (OpenCode, Cline)"
+parser = "whole_file"
+globs = [
+  # opencode.ai/docs/plugins (V2 plural, legacy singular, and ~/.config/opencode)
+  ".opencode/plugins/**",
+  ".opencode/plugin/**",
+  "opencode/plugins/**",
+  # docs.cline.bot/customization/plugins
+  ".cline/plugins/**",
+  "Documents/Cline/Plugins/**",
+]
+
+[[surface]]
+id = "opencode.config"
+agent = "OpenCode"
+parser = "opencode_config"
+globs = ["opencode.json", "opencode.jsonc"]
+
+# --------------------------------------------------------------------- Editors
+
 [[surface]]
 id = "vscode.tasks"
 agent = "VS Code / Cursor / Windsurf"
 parser = "vscode_tasks"
-globs = [".vscode/tasks.json"]
+globs = [
+  ".vscode/tasks.json",
+  # User tasks run on folder open too (microsoft/vscode runAutomaticTasks.ts)
+  "Code/User/tasks.json",
+  "Code/User/profiles/*/tasks.json",
+]
 
 [[surface]]
 id = "vscode.settings"
 agent = "VS Code / Cursor / Windsurf"
 parser = "vscode_settings"
-globs = [".vscode/settings.json"]
+globs = [
+  ".vscode/settings.json",
+  # code.visualstudio.com/docs/configure/settings (user and profile settings)
+  "Code/User/settings.json",
+  "Code/User/profiles/*/settings.json",
+]
 
 [[surface]]
 id = "vscode.workspace"
@@ -68,6 +185,27 @@ globs = [
 ]
 
 [[surface]]
+id = "zed.settings"
+agent = "Zed (MCP context servers, external agents)"
+parser = "zed_settings"
+# zed-industries/zed crates/paths: ~/.config/zed (macOS/Linux), %APPDATA%\Zed
+globs = [".zed/settings.json", "zed/settings.json", "Zed/settings.json"]
+
+[[surface]]
+id = "zed.tasks"
+agent = "Zed (tasks with hooks run automatically)"
+parser = "zed_tasks"
+globs = [".zed/tasks.json", "zed/tasks.json", "Zed/tasks.json"]
+
+[[surface]]
+id = "jetbrains.workspace"
+agent = "JetBrains IDEs (Git executable path)"
+parser = "jetbrains_workspace"
+globs = [".idea/workspace.xml"]
+
+# -------------------------------------------------- Instructions and rules (prose)
+
+[[surface]]
 id = "agent.instructions"
 agent = "Coding agents (rules and instruction files)"
 parser = "instructions"
@@ -76,13 +214,30 @@ globs = [
   "CLAUDE.local.md",
   "AGENTS.md",
   "GEMINI.md",
+  ".claude/rules/**",
   ".cursorrules",
   ".windsurfrules",
-  ".clinerules",
   ".cursor/rules/**",
   ".github/copilot-instructions.md",
   ".github/instructions/**",
+  ".github/prompts/*.prompt.md",
+  # Cline: docs.cline.bot/customization/cline-rules (file or folder; hooks matched above)
+  ".clinerules",
+  ".clinerules/**",
+  ".cline/rules/**",
+  ".cline/workflows/**",
+  "Cline/Rules/**",
+  # Roo Code: docs.roocode.com/features/custom-instructions, /custom-modes
+  ".roorules",
+  ".roorules-*",
+  ".roo/rules/**",
+  ".roo/rules-*/**",
+  ".roomodes",
+  # Kiro steering: kiro.dev/docs/steering
+  ".kiro/steering/**",
 ]
+
+# --------------------------------------------------------------------------- git
 
 [[surface]]
 id = "git.hooks"
@@ -96,3 +251,31 @@ id = "git.config"
 agent = "git"
 parser = "git_config"
 globs = [".git/config"]
+
+# ------------------------------------------------- Always-scanned config folders
+# The --home walk skips ~/Library (macOS) and ~/AppData (Windows) for speed. These
+# folders inside them hold agent and editor config and are scanned anyway.
+
+[[config_dir]]
+path = "Library/Application Support/Code/User"
+depth = 3
+
+[[config_dir]]
+path = "Library/Application Support/Claude"
+depth = 1
+
+[[config_dir]]
+path = "AppData/Roaming/Code/User"
+depth = 3
+
+[[config_dir]]
+path = "AppData/Roaming/Claude"
+depth = 1
+
+[[config_dir]]
+path = "AppData/Roaming/Zed"
+depth = 1
+
+[[config_dir]]
+path = "AppData/Roaming/devin"
+depth = 1

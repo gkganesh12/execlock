@@ -1,0 +1,31 @@
+name: New surface
+description: A file an agent or editor runs automatically that execlock does not cover
+labels: [surface]
+body:
+  - type: input
+    id: tool
+    attributes:
+      label: Tool and version
+      placeholder: e.g. Kiro IDE 1.2
+    validations:
+      required: true
+  - type: textarea
+    id: location
+    attributes:
+      label: File location and what in it executes
+      description: Project and user-level paths, and the keys that hold commands.
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: Source
+      description: Link to the tool's official docs or source code that shows this.
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Example file
+      description: A minimal example, without secrets.
+      render: json

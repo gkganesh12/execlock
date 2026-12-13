@@ -10,10 +10,29 @@ inputs:
   sarif:
     description: Where to write SARIF output (empty to skip)
     default: execlock.sarif
+  version:
+    description: >-
+      Release tag to download (e.g. v0.1.0), checksum-verified. Empty builds from
+      this action's source with cargo, which needs a Rust toolchain on the runner.
+    default: ""
+  allowed-signers:
+    description: >-
+      OpenSSH allowed_signers file; if set, agent.lock must carry a valid signature.
+      Take it from outside the branch under test (base branch or a secret), or a pull
+      request could add its own key.
+    default: ""
 runs:
   using: composite
   steps:
-    - name: Install execlock
+    - name: Install execlock (release)
+      if: inputs.version != ''
+      shell: bash
+      env:
+        EXECLOCK_VERSION: ${{ inputs.version }}
+        EXECLOCK_INSTALL_DIR: ${{ runner.temp }}/execlock-bin
+      run: sh "$GITHUB_ACTION_PATH/install.sh"
+    - name: Install execlock (from source)
+      if: inputs.version == ''
       shell: bash
       run: cargo install --locked --path "$GITHUB_ACTION_PATH"
     - name: Verify agent.lock
@@ -21,9 +40,11 @@ runs:
       env:
         EXECLOCK_PATH: ${{ inputs.path }}
         EXECLOCK_SARIF: ${{ inputs.sarif }}
+        EXECLOCK_SIGNERS: ${{ inputs.allowed-signers }}
       run: |
-        if [ -n "$EXECLOCK_SARIF" ]; then
-          execlock verify --frozen --sarif "$EXECLOCK_SARIF" "$EXECLOCK_PATH"
-        else
-          execlock verify --frozen "$EXECLOCK_PATH"
-        fi
+        bin="$RUNNER_TEMP/execlock-bin/execlock"
+        [ -x "$bin" ] || bin=execlock
+        args=(verify --frozen)
+        if [ -n "$EXECLOCK_SARIF" ]; then args+=(--sarif "$EXECLOCK_SARIF"); fi
+        if [ -n "$EXECLOCK_SIGNERS" ]; then args+=(--allowed-signers "$EXECLOCK_SIGNERS"); fi
+        "$bin" "${args[@]}" "$EXECLOCK_PATH"

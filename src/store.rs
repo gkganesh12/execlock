@@ -7,8 +7,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 
+use crate::fsutil;
 use crate::hash::sha256_hex;
 
 pub struct Store {
@@ -18,12 +19,13 @@ pub struct Store {
 impl Store {
     pub fn open(root: &Path) -> Result<Self> {
         let dir = root.join(".execlock");
-        fs::create_dir_all(dir.join("store"))
-            .and_then(|_| fs::create_dir_all(dir.join("quarantine")))
-            .with_context(|| format!("creating {}", dir.display()))?;
+        // Each level is checked: a planted `.execlock -> /elsewhere` is refused.
+        fsutil::ensure_real_dir(&dir)?;
+        fsutil::ensure_real_dir(&dir.join("store"))?;
+        fsutil::ensure_real_dir(&dir.join("quarantine"))?;
         let ignore = dir.join(".gitignore");
-        if !ignore.exists() {
-            fs::write(&ignore, "*\n")?;
+        if fs::symlink_metadata(&ignore).is_err() {
+            fsutil::atomic_write(&ignore, b"*\n", false)?;
         }
         Ok(Self { dir })
     }
@@ -36,8 +38,8 @@ impl Store {
     pub fn put(&self, bytes: &[u8]) -> Result<String> {
         let sha = sha256_hex(bytes);
         let path = self.dir.join("store").join(&sha);
-        if !path.exists() {
-            write_private(&path, bytes)?;
+        if fs::symlink_metadata(&path).is_err() {
+            fsutil::atomic_write(&path, bytes, true)?;
         }
         Ok(sha)
     }
@@ -57,19 +59,9 @@ impl Store {
             .unwrap_or(0);
         let name = format!("{ts}-{}", rel.replace(['/', '\\'], "__"));
         let path = self.dir.join("quarantine").join(name);
-        write_private(&path, bytes)?;
+        fsutil::atomic_write(&path, bytes, true)?;
         Ok(path)
     }
-}
-
-fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
-    fs::write(path, bytes).with_context(|| format!("writing {}", path.display()))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
-    }
-    Ok(())
 }
 
 #[cfg(test)]

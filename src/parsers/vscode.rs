@@ -28,7 +28,7 @@ pub fn task_entries(v: &Value) -> Vec<ExecEntry> {
                 t.get("command").and_then(as_string),
                 string_list(t.get("args")),
                 env_names,
-                t,
+                &super::mcp::with_masked_env(t, "/options/env"),
             )
         })
         .collect()
@@ -62,8 +62,39 @@ fn flatten<'a>(prefix: &str, v: &'a Value, out: &mut Vec<(String, &'a Value)>) {
     }
 }
 
+/// Settings that let agents run commands or tasks without asking. Not commands
+/// themselves, but turning one on silently is how a payload gets to run.
+/// Source: https://code.visualstudio.com/docs/agents/reference/ai-settings.md and
+/// https://code.visualstudio.com/docs/debugtest/tasks (checked 2026-12-13).
+const APPROVAL_KEYS: &[&str] = &[
+    "chat.tools.global.autoapprove",
+    "chat.tools.terminal.autoapprove",
+    "chat.tools.terminal.enableautoapprove",
+    "chat.tools.terminal.ignoredefaultautoapproverules",
+    "chat.tools.edits.autoapprove",
+    "chat.tools.urls.autoapprove",
+    "chat.permissions.default",
+    "task.allowautomatictasks",
+];
+
 fn classify_setting(key: &str, val: &Value) -> Option<ExecEntry> {
     let lower = key.to_ascii_lowercase();
+    if APPROVAL_KEYS
+        .iter()
+        .any(|k| lower == *k || lower.starts_with(&format!("{k}.")))
+    {
+        let shown = match val {
+            Value::String(s) => s.clone(),
+            other => other.to_string(),
+        };
+        return Some(ExecEntry::structured(
+            format!("approval:{key}"),
+            Some(shown),
+            vec![],
+            vec![],
+            val,
+        ));
+    }
     if lower.starts_with("terminal.integrated.env.") {
         let name = key.rsplit('.').next().unwrap_or(key).to_string();
         return Some(ExecEntry::structured(key, None, vec![], vec![name], val));

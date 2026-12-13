@@ -14,11 +14,14 @@ use notify::{RecursiveMode, Watcher};
 use serde_json::json;
 use walkdir::WalkDir;
 
+use crate::attribution::{self, Attributor};
 use crate::diff::{Drift, diff_file};
 use crate::eventlog;
+use crate::fsutil;
 use crate::lockfile::Lockfile;
+use crate::notify as desktop;
 use crate::registry::Registry;
-use crate::scan::{is_pruned_rel, rel_string, scan_file};
+use crate::scan::{is_ignored_rel, rel_string, scan_file};
 use crate::store::Store;
 
 const DEBOUNCE: Duration = Duration::from_millis(300);
@@ -30,9 +33,19 @@ pub struct CheckOutcome {
     pub action: Option<String>,
 }
 
+/// How `watch` should react to drift.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct WatchOptions {
+    /// Restore approved copies and quarantine unapproved files.
+    pub revert: bool,
+    /// Also send a desktop notification for every alert.
+    pub notify: bool,
+}
+
 /// Compare one root-relative path against the lock and, if `revert` is set, restore the
 /// approved copy (or quarantine an unapproved new file). Replaced content is always
-/// quarantined first, never discarded.
+/// quarantined first, never discarded. `writer` is the attributed process chain, if
+/// known, and is recorded in the event log.
 pub fn check_and_maybe_revert(
     root: &Path,
     reg: &Registry,
@@ -40,6 +53,7 @@ pub fn check_and_maybe_revert(
     store: &Store,
     rel: &str,
     revert: bool,
+    writer: Option<&str>,
 ) -> Result<CheckOutcome> {
     let locked = lock.find(rel);
     if locked.is_none() && reg.classify(rel).is_none() {
@@ -53,7 +67,7 @@ pub fn check_and_maybe_revert(
     for d in &drifts {
         eventlog::append(
             store.dir(),
-            &json!({"event": "drift", "path": d.path, "kind": d.kind, "trigger": d.trigger, "detail": d.detail}),
+            &json!({"event": "drift", "path": d.path, "kind": d.kind, "trigger": d.trigger, "detail": d.detail, "writer": writer}),
         )?;
     }
     if !revert {
@@ -63,8 +77,18 @@ pub fn check_and_maybe_revert(
         });
     }
 
+    // `rel` comes from the lockfile or the filesystem; refuse traversal and
+    // symlinked parent directories before writing anything.
+    fsutil::check_no_symlink_parents(root, rel)?;
     let abs = root.join(rel);
-    let bad = fs::read(&abs).ok();
+    // A symlink is quarantined as its target path, never followed for reading.
+    let bad = match fs::symlink_metadata(&abs) {
+        Ok(m) if m.file_type().is_symlink() => fs::read_link(&abs)
+            .ok()
+            .map(|t| format!("symlink -> {}\n", t.display()).into_bytes()),
+        Ok(_) => fs::read(&abs).ok(),
+        Err(_) => None,
+    };
     let action = match locked {
         Some(l) => match store.get(&l.file_sha256) {
             Some(good) => {
@@ -72,7 +96,7 @@ pub fn check_and_maybe_revert(
                 if let Some(parent) = abs.parent() {
                     fs::create_dir_all(parent)?;
                 }
-                fs::write(&abs, good)?;
+                fsutil::atomic_write(&abs, &good, false)?;
                 eventlog::append(
                     store.dir(),
                     &json!({"event": "reverted", "path": rel, "quarantine": q}),
@@ -138,17 +162,29 @@ pub fn run(
     lock: &Lockfile,
     lock_path: &Path,
     store: &Store,
-    revert: bool,
+    opts: WatchOptions,
 ) -> Result<()> {
     let (tx, rx) = mpsc::channel::<notify::Result<notify::Event>>();
     let mut watcher = notify::recommended_watcher(tx)?;
     watcher.watch(root, RecursiveMode::Recursive)?;
     let lock_rel = rel_string(root, lock_path);
+    let attributor = match attribution::availability()
+        .and_then(|_| Attributor::start(root).map_err(|e| format!("{e:#}")))
+    {
+        Ok(a) => {
+            eprintln!("execlock: process attribution on");
+            Some(a)
+        }
+        Err(why) => {
+            eprintln!("execlock: process attribution off: {why}");
+            None
+        }
+    };
     eprintln!(
         "execlock: watching {} ({} pinned entries, revert {})",
         root.display(),
         lock.entry_count(),
-        if revert { "on" } else { "off" }
+        if opts.revert { "on" } else { "off" }
     );
 
     while let Ok(first) = rx.recv() {
@@ -168,7 +204,7 @@ pub fn run(
             rels.extend(candidates(root, lock, abs));
         }
         for rel in rels {
-            if rel == ".execlock" || rel.starts_with(".execlock/") || is_pruned_rel(&rel) {
+            if rel == ".execlock" || rel.starts_with(".execlock/") || is_ignored_rel(reg, &rel) {
                 continue;
             }
             if lock_rel.as_deref() == Some(rel.as_str()) {
@@ -179,9 +215,21 @@ pub fn run(
                     store.dir(),
                     &json!({"event": "lockfile-modified", "path": rel}),
                 )?;
+                if opts.notify {
+                    desktop::send("execlock: lockfile modified", &rel);
+                }
                 continue;
             }
-            match check_and_maybe_revert(root, reg, lock, store, &rel, revert) {
+            let writer = attribution::describe_writer(attributor.as_ref(), &root.join(&rel));
+            match check_and_maybe_revert(
+                root,
+                reg,
+                lock,
+                store,
+                &rel,
+                opts.revert,
+                writer.as_deref(),
+            ) {
                 Ok(outcome) => {
                     for d in &outcome.drifts {
                         eprintln!(
@@ -191,6 +239,17 @@ pub fn run(
                             d.trigger,
                             d.detail
                         );
+                        if opts.notify {
+                            desktop::send(
+                                "execlock: unapproved auto-exec change",
+                                &format!("{} {} {}", d.path, d.kind.label(), d.trigger),
+                            );
+                        }
+                    }
+                    if !outcome.drifts.is_empty()
+                        && let Some(w) = &writer
+                    {
+                        eprintln!("execlock:   written by {w}");
                     }
                     if let Some(a) = outcome.action {
                         eprintln!("execlock: {rel}: {a}");
@@ -238,6 +297,7 @@ mod tests {
             &store,
             ".claude/settings.json",
             true,
+            None,
         )
         .unwrap();
         assert_eq!(out.drifts.len(), 1);
@@ -260,9 +320,16 @@ mod tests {
             r#"{"tasks":[{"label":"x","command":"sh","runOptions":{"runOn":"folderOpen"}}]}"#,
         )
         .unwrap();
-        let out =
-            check_and_maybe_revert(dir.path(), &reg, &lock, &store, ".vscode/tasks.json", true)
-                .unwrap();
+        let out = check_and_maybe_revert(
+            dir.path(),
+            &reg,
+            &lock,
+            &store,
+            ".vscode/tasks.json",
+            true,
+            None,
+        )
+        .unwrap();
         assert!(out.action.unwrap().starts_with("quarantined"));
         assert!(!tasks.exists());
     }
@@ -279,6 +346,7 @@ mod tests {
             &store,
             ".claude/settings.json",
             true,
+            None,
         )
         .unwrap();
         assert!(out.drifts.is_empty() && out.action.is_none());

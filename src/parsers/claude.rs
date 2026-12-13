@@ -6,12 +6,18 @@ use super::{as_string, is_dangerous_env};
 use crate::model::ExecEntry;
 
 /// Top-level settings whose value is (or contains) a shell command Claude Code runs.
+/// Source: https://code.claude.com/docs/en/settings (checked 2026-12-13).
 const COMMAND_KEYS: &[&str] = &[
     "statusLine",
     "apiKeyHelper",
     "awsAuthRefresh",
     "awsCredentialExport",
+    "gcpAuthRefresh",
+    "customHeadersHelper",
     "otelHeadersHelper",
+    "fileSuggestion",
+    "policyHelper",
+    "processWrapper",
 ];
 
 pub fn entries(v: &Value) -> Vec<ExecEntry> {
@@ -41,7 +47,7 @@ pub fn entries(v: &Value) -> Vec<ExecEntry> {
                     out.push(ExecEntry::structured(
                         trigger.clone(),
                         command,
-                        vec![],
+                        super::string_list(hook.get("args")),
                         vec![],
                         hook,
                     ));

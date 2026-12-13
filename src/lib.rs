@@ -5,15 +5,21 @@
 //! [`scan`] walks a tree, [`lockfile`] persists the approved set, [`diff`] compares,
 //! and [`watch`] re-checks changed files and can revert them from the [`store`].
 
+pub mod attribution;
 pub mod diff;
 pub mod eventlog;
+pub mod fsutil;
 pub mod hash;
 pub mod jsonc;
 pub mod lockfile;
 pub mod model;
+pub mod notify;
 pub mod parsers;
+pub mod protect;
 pub mod registry;
 pub mod sarif;
 pub mod scan;
+pub mod signatures;
+pub mod signing;
 pub mod store;
 pub mod watch;

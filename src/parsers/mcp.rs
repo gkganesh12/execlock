@@ -7,10 +7,20 @@ use crate::model::ExecEntry;
 
 /// `.mcp.json`, Cursor, Gemini (`mcpServers`) and VS Code (`servers`).
 pub fn json_entries(v: &Value) -> Vec<ExecEntry> {
+    prefixed_entries(v, "")
+}
+
+/// Like [`json_entries`], with `prefix` prepended to each trigger (used for
+/// per-project servers in `~/.claude.json`).
+pub fn prefixed_entries(v: &Value, prefix: &str) -> Vec<ExecEntry> {
     let mut out = Vec::new();
     for key in ["mcpServers", "servers"] {
         if let Some(servers) = v.get(key).and_then(Value::as_object) {
-            out.extend(servers.iter().map(|(name, s)| server_entry(name, s)));
+            out.extend(
+                servers
+                    .iter()
+                    .map(|(name, s)| server_entry(&format!("{prefix}mcp:{name}"), s)),
+            );
         }
     }
     out
@@ -20,7 +30,11 @@ pub fn json_entries(v: &Value) -> Vec<ExecEntry> {
 pub fn codex_entries(v: &Value) -> Vec<ExecEntry> {
     let mut out = Vec::new();
     if let Some(servers) = v.get("mcp_servers").and_then(Value::as_object) {
-        out.extend(servers.iter().map(|(name, s)| server_entry(name, s)));
+        out.extend(
+            servers
+                .iter()
+                .map(|(name, s)| server_entry(&format!("mcp:{name}"), s)),
+        );
     }
     if let Some(notify) = v.get("notify") {
         let list = string_list(Some(notify));
@@ -35,7 +49,7 @@ pub fn codex_entries(v: &Value) -> Vec<ExecEntry> {
     out
 }
 
-fn server_entry(name: &str, server: &Value) -> ExecEntry {
+pub(crate) fn server_entry(trigger: &str, server: &Value) -> ExecEntry {
     let command = server
         .get("command")
         .or_else(|| server.get("url"))
@@ -55,13 +69,25 @@ fn server_entry(name: &str, server: &Value) -> ExecEntry {
             obj.insert("headers".into(), safe_headers);
         }
     }
-    ExecEntry::structured(format!("mcp:{name}"), command, args, names, &hashed)
+    ExecEntry::structured(trigger, command, args, names, &hashed)
+}
+
+/// A copy of `v` with the env map at JSON pointer `ptr` masked by [`mask_values`],
+/// for hashing objects (such as tasks) that carry env values next to the command.
+pub(crate) fn with_masked_env(v: &Value, ptr: &str) -> Value {
+    let mut out = v.clone();
+    if let Some(env) = out.pointer_mut(ptr)
+        && env.is_object()
+    {
+        *env = mask_values(Some(env)).1;
+    }
+    out
 }
 
 /// Keep names; replace values with a placeholder unless the name is a code-loading
 /// variable such as `NODE_OPTIONS`. Secret values therefore never reach the hash
 /// input or the lockfile, and rotating a token does not cause drift.
-fn mask_values(v: Option<&Value>) -> (Vec<String>, Value) {
+pub(crate) fn mask_values(v: Option<&Value>) -> (Vec<String>, Value) {
     let Some(obj) = v.and_then(Value::as_object) else {
         return (Vec::new(), Value::Null);
     };

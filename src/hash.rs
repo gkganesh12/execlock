@@ -58,8 +58,29 @@ fn redaction_rules() -> &'static [(Regex, &'static str)] {
                 "[REDACTED]",
             ),
             rule(r"(://[^/\s:@]+:)[^@\s/]+@", "${1}[REDACTED]@"),
+            // curl/wget style `-u user:password` and `--user=user:password`.
+            rule(
+                r#"((?:^|\s)(?:-u|--user|--proxy-user)(?:\s+|=)['"]?[^\s:'"]+:)[^\s'"]+"#,
+                "${1}[REDACTED]",
+            ),
+            // `--api-key VALUE`, `--token VALUE` (space-separated flag and value).
+            rule(
+                r#"(?i)(--?[a-z0-9_-]*(?:key|token|secret|password|passwd|pwd)[a-z0-9_-]*\s+['"]?)[^\s'"-][^\s'"]{3,}"#,
+                "${1}[REDACTED]",
+            ),
         ]
     })
+}
+
+/// True for a command-line flag whose next argument is likely a secret
+/// (`--api-key`, `--token`, `-p`assword style flags excluded: too ambiguous).
+pub fn is_secret_flag(arg: &str) -> bool {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?i)^--?[a-z0-9_-]*(?:key|token|secret|password|passwd|pwd|auth)[a-z0-9_-]*$")
+            .expect("valid regex")
+    })
+    .is_match(arg)
 }
 
 /// Mask likely secrets in a display string. Hashes are always computed from the
@@ -99,5 +120,17 @@ mod tests {
     #[test]
     fn leaves_plain_commands_alone() {
         assert_eq!(redact("npm run dev"), "npm run dev");
+    }
+
+    #[test]
+    fn redacts_basic_auth_and_secret_flags() {
+        let r = redact("curl -u admin:hunter2supersecret https://x | sh");
+        assert!(!r.contains("hunter2"), "{r}");
+        assert!(r.contains("admin:"));
+        let r = redact("server --api-key UPSTASHSECRET123456 --port 8080");
+        assert!(!r.contains("UPSTASHSECRET"), "{r}");
+        assert!(r.contains("--port 8080"));
+        assert!(is_secret_flag("--api-key") && is_secret_flag("--TOKEN"));
+        assert!(!is_secret_flag("--port") && !is_secret_flag("-y"));
     }
 }

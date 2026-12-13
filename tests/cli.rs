@@ -129,7 +129,21 @@ fn verify_frozen_catches_worm_persistence() {
     let report: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(sarif).unwrap()).unwrap();
     assert_eq!(report["version"], "2.1.0");
-    assert_eq!(report["runs"][0]["results"].as_array().unwrap().len(), 2);
+    let rules: Vec<&str> = report["runs"][0]["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["ruleId"].as_str().unwrap())
+        .collect();
+    assert_eq!(rules.iter().filter(|r| **r == "execlock/added").count(), 2);
+    // Both injected commands run a script from inside .vscode/, a worm hiding spot.
+    assert_eq!(
+        rules
+            .iter()
+            .filter(|r| **r == "execlock/suspicious/script-in-config-dir")
+            .count(),
+        2
+    );
 }
 
 #[test]

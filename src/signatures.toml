@@ -1,0 +1,70 @@
+# Suspicious-pattern signatures, checked line by line against every file that
+# executes (structured configs, hook scripts, git hooks). Not against prose such
+# as CLAUDE.md, which routinely quotes commands.
+#
+# A match is a *finding* to review, not proof of compromise. Keep patterns
+# specific: every false positive teaches users to ignore the tool.
+#
+# Fields: id, severity (low | medium | high), description, pattern (Rust regex
+# syntax, https://docs.rs/regex; no look-around). Add a test case for every new
+# signature in src/signatures.rs.
+
+[[signature]]
+id = "pipe-to-shell"
+severity = "high"
+description = "downloads a script and pipes it straight into a shell"
+pattern = '''(?i)\b(curl|wget)\b[^\n]*?\|\s*(sudo\s+)?(ba|z|da|k)?sh\b|\b(ba|z|da|k)?sh\s+(-c\s+["']?\$\(|<\()\s*(curl|wget)\b'''
+
+[[signature]]
+id = "decode-and-run"
+severity = "high"
+description = "decodes base64 data, a common way to hide a payload"
+pattern = '(?i)(base64\s+(-d|--decode|-D)\b|frombase64string|atob\()'
+
+[[signature]]
+id = "destructive-delete"
+severity = "high"
+description = "recursively deletes the home or root directory"
+pattern = '''\brm\s+(-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)\b[^\n;&|]*\s["']?(~|\$HOME|\$\{HOME\}|/)(/\*?)?["']?(\s|$|[;&|])'''
+
+[[signature]]
+id = "reverse-shell"
+severity = "high"
+description = "opens a network shell (/dev/tcp or netcat -e)"
+pattern = '(/dev/tcp/|\b(nc|ncat|netcat)\b[^\n]*\s-e\s)'
+
+[[signature]]
+id = "credential-file-access"
+severity = "high"
+description = "touches a credential store (cloud, npm, git, SSH or GitHub CLI tokens)"
+pattern = '(\.aws/credentials|\.npmrc|\.pypirc|\.git-credentials|\.ssh/id_[a-z0-9]+|\.config/gh/hosts\.yml|\.docker/config\.json|\.kube/config)'
+
+[[signature]]
+id = "encoded-powershell"
+severity = "high"
+description = "runs an encoded PowerShell command"
+pattern = '''(?i)\b(powershell|pwsh)(\.exe)?\b[^\n]*\s-(ec|e|en|enc|enco|encod|encode|encoded|encodedc|encodedco|encodedcom|encodedcomm|encodedcomma|encodedcomman|encodedcommand)\s'''
+
+[[signature]]
+id = "node-code-preload"
+severity = "high"
+description = "makes Node load extra code into every process (NODE_OPTIONS --require/--import)"
+pattern = '(?i)NODE_OPTIONS[^\n]*(--require|--import|--loader|--experimental-loader|\s-r\s)'
+
+[[signature]]
+id = "inline-interpreter"
+severity = "low"
+description = "runs inline code through an interpreter (node -e, python -c, perl -e)"
+pattern = '\b(node|deno|bun)\s+(-e|--eval|-p|--print)\b|\bpython[0-9.]*\s+-c\b|\b(perl|ruby)\s+-e\b'
+
+[[signature]]
+id = "script-in-config-dir"
+severity = "medium"
+description = "runs a script dropped straight into an agent or IDE config folder, where worms hide payloads (hook scripts normally live in a hooks/ subfolder)"
+pattern = '''\b(node|bun|deno|sh|bash|zsh|python[0-9.]*)\s+["']?[^\s"']*(\.vscode|\.claude|\.cursor|\.idea|\.gemini|\.codex|\.github)/[^\s"'/\\]+\.(m?js|cjs|ts|sh|py)\b'''
+
+[[signature]]
+id = "unpinned-npx"
+severity = "low"
+description = "auto-installs the latest version of an npm package on every run (pin a version)"
+pattern = '\bnpx\s+(-y|--yes)\s+("?)(@[a-z0-9._-]+/)?[a-z0-9][a-z0-9._-]*("?)(\s|,|\]|$)'

@@ -11,7 +11,7 @@ const MAX_DISPLAY: usize = 200;
 ///
 /// `sha256` covers the executable content only. `command`, `args` and `env_names` are
 /// redacted, human-readable context for reviewers and never contain env *values*.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ExecEntry {
     pub trigger: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -21,7 +21,24 @@ pub struct ExecEntry {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub env_names: Vec<String>,
     pub sha256: String,
+    /// The exact value that runs (the hashed value, secrets already masked), for
+    /// suspicious-pattern checks. In memory only: never written to agent.lock.
+    #[serde(skip)]
+    pub exec_text: String,
 }
+
+/// Equality ignores `exec_text`, which a lockfile read back from disk does not have.
+impl PartialEq for ExecEntry {
+    fn eq(&self, o: &Self) -> bool {
+        self.trigger == o.trigger
+            && self.command == o.command
+            && self.args == o.args
+            && self.env_names == o.env_names
+            && self.sha256 == o.sha256
+    }
+}
+
+impl Eq for ExecEntry {}
 
 impl ExecEntry {
     /// An entry from a structured file. `hashed` is the executable sub-value, already
@@ -40,9 +57,10 @@ impl ExecEntry {
         Self {
             trigger,
             command: command.map(|c| display(&c)),
-            args: args.iter().map(|a| display(a)).collect(),
+            args: display_args(&args),
             env_names,
             sha256,
+            exec_text: exec_lines(hashed),
         }
     }
 
@@ -54,6 +72,7 @@ impl ExecEntry {
             args: Vec::new(),
             env_names: Vec::new(),
             sha256: sha256_hex(bytes),
+            exec_text: String::new(),
         }
     }
 
@@ -68,6 +87,45 @@ impl ExecEntry {
     }
 }
 
+/// The string values of `v`, one per line, as `key=value` where there is a key.
+fn exec_lines(v: &Value) -> String {
+    fn walk(key: Option<&str>, v: &Value, out: &mut Vec<String>) {
+        match v {
+            Value::String(s) => out.push(match key {
+                Some(k) => format!("{k}={s}"),
+                None => s.clone(),
+            }),
+            Value::Array(items) => items.iter().for_each(|i| walk(key, i, out)),
+            Value::Object(map) => map.iter().for_each(|(k, i)| walk(Some(k), i, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    walk(None, v, &mut out);
+    out.join("\n")
+}
+
+/// Display form of an argument list: each arg redacted, and the value after a
+/// secret-named flag (`--api-key VALUE`) or after `-u` (`user:password`) masked.
+fn display_args(args: &[String]) -> Vec<String> {
+    let mut out = Vec::with_capacity(args.len());
+    for (i, a) in args.iter().enumerate() {
+        let prev = i.checked_sub(1).map(|j| args[j].as_str());
+        let shown = match prev {
+            Some(p) if crate::hash::is_secret_flag(p) && !a.starts_with('-') => {
+                "[REDACTED]".to_string()
+            }
+            Some("-u" | "--user" | "--proxy-user") if a.contains(':') => {
+                let user = a.split(':').next().unwrap_or("");
+                format!("{user}:[REDACTED]")
+            }
+            _ => display(a),
+        };
+        out.push(shown);
+    }
+    out
+}
+
 fn display(s: &str) -> String {
     let red = redact(s);
     if red.chars().count() > MAX_DISPLAY {
@@ -78,12 +136,33 @@ fn display(s: &str) -> String {
     }
 }
 
-/// A non-drift observation, such as hidden Unicode or a file that failed to parse.
+/// How much a finding should worry a reviewer. Ordered, so `--fail-on medium`
+/// means "medium or worse".
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Severity {
+    Low,
+    Medium,
+    High,
+}
+
+impl Severity {
+    pub fn label(self) -> &'static str {
+        match self {
+            Severity::Low => "low",
+            Severity::Medium => "medium",
+            Severity::High => "high",
+        }
+    }
+}
+
+/// A non-drift observation: hidden Unicode, a suspicious command, a parse failure.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Finding {
     pub path: String,
     pub line: Option<usize>,
     pub rule: String,
+    pub severity: Severity,
     pub message: String,
 }
 
@@ -98,4 +177,50 @@ pub struct FileRecord {
     pub file_sha256: String,
     #[serde(default, rename = "entry", skip_serializing_if = "Vec::is_empty")]
     pub entries: Vec<ExecEntry>,
+}
+
+#[cfg(test)]
+mod display_tests {
+    use super::*;
+
+    #[test]
+    fn separate_secret_args_are_masked_but_hashed() {
+        let args: Vec<String> = [
+            "--api-key",
+            "UPSTASHSECRET123456",
+            "-u",
+            "bob:pw123456",
+            "--port",
+            "1",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let e = ExecEntry::structured(
+            "mcp:x",
+            Some("srv".into()),
+            args.clone(),
+            vec![],
+            &json!(args),
+        );
+        assert_eq!(
+            e.args,
+            [
+                "--api-key",
+                "[REDACTED]",
+                "-u",
+                "bob:[REDACTED]",
+                "--port",
+                "1"
+            ]
+        );
+        let other = ExecEntry::structured(
+            "mcp:x",
+            Some("srv".into()),
+            vec![],
+            vec![],
+            &json!(["--api-key", "OTHER"]),
+        );
+        assert_ne!(e.sha256, other.sha256);
+    }
 }

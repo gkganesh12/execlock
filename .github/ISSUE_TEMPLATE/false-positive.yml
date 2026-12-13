@@ -1,0 +1,25 @@
+name: False positive
+description: A suspicious-pattern finding on something legitimate
+labels: [false-positive]
+body:
+  - type: input
+    id: rule
+    attributes:
+      label: Rule
+      placeholder: e.g. suspicious/script-in-config-dir
+    validations:
+      required: true
+  - type: textarea
+    id: input
+    attributes:
+      label: The command or file content that matched
+      description: Remove secrets and private paths first.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why it is legitimate
+    validations:
+      required: true

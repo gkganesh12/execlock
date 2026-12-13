@@ -3,7 +3,8 @@
 use serde_json::{Value, json};
 
 use crate::diff::{Drift, DriftKind};
-use crate::model::Finding;
+use crate::model::{Finding, Severity};
+use crate::signatures;
 
 fn rule(id: &str, text: &str) -> Value {
     json!({ "id": id, "shortDescription": { "text": text } })
@@ -37,11 +38,34 @@ pub fn render(drifts: &[Drift], findings: &[Finding]) -> Value {
     results.extend(findings.iter().map(|f| {
         json!({
             "ruleId": format!("execlock/{}", f.rule),
-            "level": "warning",
+            "level": match f.severity {
+                Severity::High => "error",
+                Severity::Medium => "warning",
+                Severity::Low => "note",
+            },
             "message": { "text": f.message },
             "locations": [location(&f.path, f.line)],
         })
     }));
+    let mut rules = vec![
+        rule("execlock/added", "New auto-exec entry not in agent.lock"),
+        rule(
+            "execlock/changed",
+            "Auto-exec entry differs from agent.lock",
+        ),
+        rule("execlock/removed", "Approved auto-exec entry is missing"),
+        rule(
+            "execlock/hidden-unicode",
+            "Invisible or bidirectional characters",
+        ),
+        rule("execlock/parse-error", "Surface file could not be parsed"),
+    ];
+    rules.extend(
+        signatures::builtin()
+            .all()
+            .iter()
+            .map(|s| rule(&format!("execlock/suspicious/{}", s.id), &s.description)),
+    );
     json!({
         "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
         "version": "2.1.0",
@@ -49,15 +73,43 @@ pub fn render(drifts: &[Drift], findings: &[Finding]) -> Value {
             "tool": { "driver": {
                 "name": "execlock",
                 "version": env!("CARGO_PKG_VERSION"),
-                "rules": [
-                    rule("execlock/added", "New auto-exec entry not in agent.lock"),
-                    rule("execlock/changed", "Auto-exec entry differs from agent.lock"),
-                    rule("execlock/removed", "Approved auto-exec entry is missing"),
-                    rule("execlock/hidden-unicode", "Invisible or bidirectional characters"),
-                    rule("execlock/parse-error", "Surface file could not be parsed"),
-                ],
+                "rules": rules,
             }},
             "results": results,
         }],
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_result_rule_is_declared() {
+        let finding = |rule: &str, severity| Finding {
+            path: "p".into(),
+            line: Some(1),
+            rule: rule.into(),
+            severity,
+            message: "m".into(),
+        };
+        let out = render(
+            &[],
+            &[
+                finding("suspicious/pipe-to-shell", Severity::High),
+                finding("hidden-unicode", Severity::Medium),
+            ],
+        );
+        let run = &out["runs"][0];
+        let declared: Vec<&str> = run["tool"]["driver"]["rules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["id"].as_str().unwrap())
+            .collect();
+        for r in run["results"].as_array().unwrap() {
+            assert!(declared.contains(&r["ruleId"].as_str().unwrap()));
+        }
+        assert_eq!(run["results"][0]["level"], "error");
+    }
 }

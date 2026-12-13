@@ -3,6 +3,7 @@
 //! Each structured parser hashes only executable fields, so a benign edit such as a
 //! colour theme change never shows up as drift, while a new hook always does.
 
+mod agents;
 mod claude;
 mod git;
 mod mcp;
@@ -13,8 +14,9 @@ use anyhow::Result;
 use serde_json::Value;
 
 use crate::jsonc;
-use crate::model::{ExecEntry, Finding};
+use crate::model::{ExecEntry, Finding, Severity};
 use crate::registry::ParserKind;
+use crate::signatures;
 
 pub use text::{hidden_char_name, hidden_unicode_findings};
 
@@ -74,6 +76,12 @@ pub fn parse(kind: ParserKind, path: &str, bytes: &[u8]) -> ParseOutput {
     let text = std::str::from_utf8(bytes).ok();
     if let Some(t) = text {
         findings.extend(hidden_unicode_findings(path, t));
+        // Scripts are checked line by line. Structured configs are checked per
+        // entry below, so only values that run are matched; instruction files are
+        // prose that routinely quotes commands and are not checked.
+        if kind == ParserKind::WholeFile && text::is_script(path, t) {
+            findings.extend(signatures::builtin().check(path, t));
+        }
     }
     let result: Result<Vec<ExecEntry>> = match kind {
         ParserKind::Instructions => Ok(vec![ExecEntry::whole_file("content", bytes, None)]),
@@ -94,6 +102,7 @@ pub fn parse(kind: ParserKind, path: &str, bytes: &[u8]) -> ParseOutput {
                 path: path.to_string(),
                 line: None,
                 rule: "parse-error".into(),
+                severity: Severity::Low,
                 message: format!("could not parse ({err}); pinned as a whole file"),
             });
             vec![ExecEntry::whole_file("unparseable", bytes, None)]
@@ -101,12 +110,19 @@ pub fn parse(kind: ParserKind, path: &str, bytes: &[u8]) -> ParseOutput {
     };
     entries.sort_by(|a, b| (&a.trigger, &a.sha256).cmp(&(&b.trigger, &b.sha256)));
     entries.dedup();
+    if !matches!(kind, ParserKind::Instructions | ParserKind::WholeFile) {
+        findings.extend(signatures::builtin().check_exec(path, &entries));
+        findings.extend(signatures::check_entries(path, &entries));
+    }
     ParseOutput { entries, findings }
 }
 
 fn structured(kind: ParserKind, text: &str) -> Result<Vec<ExecEntry>> {
     if kind == ParserKind::GitConfig {
         return Ok(git::config_entries(text));
+    }
+    if kind == ParserKind::JetbrainsWorkspace {
+        return Ok(agents::jetbrains_workspace_entries(text));
     }
     if kind == ParserKind::CodexToml {
         let v: toml::Value = toml::from_str(text)?;
@@ -120,7 +136,14 @@ fn structured(kind: ParserKind, text: &str) -> Result<Vec<ExecEntry>> {
         ParserKind::VscodeWorkspace => vscode::workspace_entries(&v),
         ParserKind::VscodeExtension => vscode::extension_entries(&v),
         ParserKind::McpJson => mcp::json_entries(&v),
-        ParserKind::GitConfig
+        ParserKind::HooksFile => agents::hooks_file_entries(&v),
+        ParserKind::AgentConfig => agents::agent_config_entries(&v),
+        ParserKind::ClaudeJson => agents::claude_json_entries(&v),
+        ParserKind::ZedSettings => agents::zed_settings_entries(&v),
+        ParserKind::ZedTasks => agents::zed_task_entries(&v),
+        ParserKind::OpencodeConfig => agents::opencode_entries(&v),
+        ParserKind::JetbrainsWorkspace
+        | ParserKind::GitConfig
         | ParserKind::CodexToml
         | ParserKind::Instructions
         | ParserKind::WholeFile => Vec::new(),

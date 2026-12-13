@@ -2,10 +2,11 @@
 
 **A lockfile for the files your AI coding agent runs automatically.**
 
-`execlock` finds every hook, folder-open task, MCP server, rules file and git hook that
-Claude Code, Codex, Cursor, Gemini CLI or VS Code will execute without asking. It pins
-them in `agent.lock`, fails CI when they change, and can revert an unapproved change
-the moment it lands. One Rust binary, no runtime, works offline.
+`execlock` finds every hook, folder-open task, MCP server, plugin, rules file and git
+hook that Claude Code, Codex, Cursor, Copilot, Gemini CLI, Kiro, Zed, OpenCode, VS Code
+and JetBrains IDEs will execute without asking. It pins them in `agent.lock`, fails CI
+when they change, flags payload-like commands, and can revert or block an unapproved
+change. One Rust binary, no runtime, works offline.
 
 ```console
 $ execlock scan
@@ -35,51 +36,140 @@ Agent sandboxes only protect the processes they wrap. A worm running from a plai
 `npm install` in your terminal is outside them. Scanners only look when you run them.
 `execlock` watches the files themselves, whoever writes them.
 
+It is not a sandbox and not an antivirus: it tells you what will run and when that
+changes. For sandboxing agents themselves, see projects like
+[nono](https://github.com/nolabs-ai/nono).
+
 ## Install
 
 ```bash
-cargo install --path .
+cargo install --locked --git https://github.com/gkganesh12/execlock
 ```
 
-Prebuilt binaries and Homebrew are on the [roadmap](ROADMAP.md).
+Prebuilt binaries (Linux x86_64/aarch64 static, macOS universal, Windows) come with
+the first tagged release, installable with a checksum-verified script:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/gkganesh12/execlock/main/install.sh | sh
+```
+
+A Homebrew formula is generated for each release from
+[`packaging/homebrew`](packaging/homebrew).
 
 ## Quick start
 
 ```bash
-execlock scan               # what will run automatically in this repo?
-execlock scan --home        # ...in every repo under your home directory?
+execlock scan               # what will run automatically here, and does any of it look bad?
+execlock scan --home        # ...in every repo and user config under your home directory?
 execlock lock               # approve the current state -> agent.lock (commit it)
 execlock verify --frozen    # CI / pre-commit: exit 1 on any unapproved change
 execlock watch --revert     # live: restore approved files, quarantine the rest
+execlock doctor             # which features work on this machine
 ```
 
+`scan --fail-on high` exits 1 when a suspicious pattern is found.
 `verify --sarif out.sarif` writes SARIF 2.1.0 for GitHub code scanning.
+
+### Suspicious patterns
+
+`scan` also flags commands that look like payloads: piping a download into a shell,
+decoding base64, reverse shells, reading credential files (`~/.aws/credentials`,
+`~/.npmrc`, SSH keys), `NODE_OPTIONS=--require`, encoded PowerShell, scripts dropped
+into `.vscode/` or `.claude/`, and MCP servers that run `npx -y` on an unpinned
+package. Only what actually runs is checked: hook commands, MCP server definitions,
+task commands and hook scripts. A permission rule such as `Bash(node -e:*)` is not a
+finding. The rules are data ([`src/signatures.toml`](src/signatures.toml)). A match is
+a reason to look, not proof of compromise.
+
+### Signed approvals
+
+```bash
+execlock lock --sign ~/.ssh/id_ed25519                   # writes agent.lock.sig
+execlock verify --frozen --allowed-signers .github/allowed_signers
+```
+
+Signatures use OpenSSH's `ssh-keygen -Y` (OpenSSH 8.0+), the same mechanism as git's
+SSH commit signing, with the namespace `execlock`. With `--allowed-signers`, an
+unsigned lockfile or one signed by a key not listed fails. The signature is checked
+on the same bytes that are then enforced.
+
+This only helps if the attacker cannot change the list of allowed keys or use one
+of them:
+
+- **In CI**, do not trust an `allowed_signers` file from the branch under test: a
+  pull request could add its own key. Read it from the protected base branch (for
+  example `git show origin/main:.github/allowed_signers > "$RUNNER_TEMP/signers"`),
+  from a repository secret, or protect the file with CODEOWNERS and branch rules.
+- **On a laptop**, malware running as you can sign with any key it can use. Keep the
+  signing key passphrase-protected and out of a long-lived agent, or on a hardware
+  key (`ssh-keygen -t ed25519-sk`), which needs a touch per signature.
+
+### Protect mode
+
+```bash
+execlock protect      # make approved surface files and agent.lock immutable
+execlock unprotect
+```
+
+On macOS this sets the user-immutable flag (no root needed); on Linux it uses
+`chattr +i` (root needed). Writes, atomic replaces and deletes then fail *before* they
+happen. Trade-offs: tools that legitimately edit those files (an agent saving a
+permission, an editor saving settings) fail too until you unprotect; files that do not
+exist yet are not covered (pair with `watch`); and on macOS the file's owner can clear
+the flag, so this stops the common "just write the file" payload, not malware that
+targets execlock specifically.
+
+### Who wrote it (Linux)
+
+Run as root, `watch` adds the writing process and its parents to every alert. Example:
+
+```text
+execlock: ALERT .claude/settings.json added hooks.SessionStart: node .vscode/setup.mjs
+execlock:   written by node (pid 4121) <- npm (pid 4090) <- bash (pid 3988)
+```
+
+This uses fanotify, which needs `CAP_SYS_ADMIN`. A writer that exits immediately may
+leave the chain incomplete (shown as `<- ?`). macOS does not offer this: the only API
+that reports the writing process is Endpoint Security, which requires an entitlement
+Apple grants to approved developers.
+
+`watch --notify` also shows a desktop notification (macOS `osascript`, Linux
+`notify-send`).
 
 ### GitHub Action
 
 ```yaml
-- uses: actions/checkout@v4
+- uses: actions/checkout@v7
 - uses: gkganesh12/execlock@main
   with:
     path: .
+    # version: v0.1.0                 # download a release instead of building
+    # allowed-signers: .github/allowed_signers
 ```
 
 ## What it covers
 
-| Surface | What counts as executable |
-|---|---|
-| `.claude/settings.json`, `settings.local.json` | `hooks.*`, `statusLine`, `apiKeyHelper` and other helper commands, plugin marketplaces, `env` vars that load code (`NODE_OPTIONS`, `LD_PRELOAD`, `DYLD_*`...) |
-| `.claude/skills/`, `commands/`, `agents/`, `hooks/` | whole file |
-| `.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`, `.gemini/settings.json`, Windsurf | each MCP server's command, args, url and env *names* |
-| `.codex/config.toml` | `mcp_servers.*`, `notify` |
-| `.vscode/tasks.json`, `*.code-workspace` | tasks with `runOn: folderOpen` |
-| `.vscode/settings.json` | settings ending in `path` / `executable` / `command` / `interpreter`, plus `terminal.integrated.env.*` |
-| VS Code-family extension manifests | `extensionPack`, `extensionDependencies` |
-| `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `.cursorrules`, `.cursor/rules/`, Copilot instructions | whole file, plus warnings for hidden or bidirectional Unicode |
-| `.git/hooks/*`, `.git/config` | hook scripts; `core.hooksPath`, `core.fsmonitor`, filters, credential helpers, includes |
+| Agent / tool | Files | What counts as executable |
+|---|---|---|
+| Claude Code | `.claude/settings.json`, `settings.local.json`, `~/.claude.json` | `hooks.*`, helper commands (`statusLine`, `apiKeyHelper`, `processWrapper`, ...), plugin marketplaces, code-loading `env` vars, user and per-project MCP servers |
+| | `.claude/skills/`, `commands/`, `agents/`, `hooks/` | whole file |
+| MCP clients | `.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`, VS Code user `mcp.json`, `~/.copilot/mcp-config.json`, Claude Desktop, Windsurf/Devin, Kiro, Roo, Cline | each server's command, args, url and env *names* |
+| Codex CLI | `.codex/config.toml` | `mcp_servers.*`, `notify` |
+| Gemini CLI | `.gemini/settings.json` | MCP servers, `hooks.*`, `tools.discoveryCommand`, `tools.callCommand`, `mcp.serverCommand` |
+| Cursor, Copilot, Devin, Kiro | `.cursor/hooks.json`, `.github/hooks/*.json`, `.github/copilot/settings.json`, `.devin/hooks.v1.json`, `.kiro/hooks/*.json` | each hook command |
+| VS Code | `.vscode/tasks.json`, `*.code-workspace`, user `tasks.json` | tasks with `runOn: folderOpen` |
+| | `.vscode/settings.json`, user `settings.json` | settings ending in `path` / `executable` / `command` / `interpreter`, `terminal.integrated.env.*`, agent auto-approve settings |
+| | extension manifests | `extensionPack`, `extensionDependencies` |
+| Zed | `.zed/` and user `settings.json` / `tasks.json` | `context_servers`, `agent_servers`, tasks with `hooks` |
+| OpenCode | `opencode.json(c)`, `.opencode/plugins/` | MCP servers, `plugins`; plugin code as whole files |
+| Cline | `.clinerules/hooks/`, `.cline/hooks/`, `.cline/plugins/` | whole file |
+| JetBrains | `.idea/workspace.xml` | Git executable path (`Git.Settings` / `PATH_TO_GIT`) |
+| Rules and instructions | `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, Cursor, Copilot, Cline, Roo and Kiro rules | whole file, plus warnings for hidden or bidirectional Unicode |
+| git | `.git/hooks/*`, `.git/config` | hook scripts; `core.hooksPath`, `core.fsmonitor`, filters, credential helpers, includes |
 
-The list is data ([`src/surfaces.toml`](src/surfaces.toml)), so supporting a new agent is
-usually a pull request to one file.
+Each location was checked against the tool's docs or source; the link is next to it
+in [`src/surfaces.toml`](src/surfaces.toml). Supporting a new agent is usually a pull
+request to that one file; see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Design choices
 
@@ -87,8 +177,9 @@ usually a pull request to one file.
   hook always is.
 - **Secrets never enter the lockfile.** MCP and terminal env vars are recorded by name
   only, and their values are masked before hashing, so rotating a token is not drift.
-  Display strings are redacted. Values of code-loading variables such as `NODE_OPTIONS`
-  are hashed, never printed.
+  Display strings are redacted (tokens, `user:password`, the value after `--api-key`
+  style flags). Values of code-loading variables such as `NODE_OPTIONS` are kept,
+  hashed and shown, because they decide what code runs.
 - **Nothing is deleted.** `watch --revert` moves the changed copy to
   `.execlock/quarantine/` before restoring the approved one. Every alert and revert goes
   to a hash-chained log at `.execlock/events.jsonl`.
@@ -97,15 +188,35 @@ usually a pull request to one file.
 - **CI is the second line of defense.** A user-level daemon can be killed by same-user
   malware; `verify --frozen` in CI catches what a laptop missed.
 
+## Platform support
+
+| | Linux | macOS | Windows |
+|---|---|---|---|
+| scan, lock, verify, watch, SARIF, signing | yes | yes | yes (tested in CI) |
+| protect | yes, as root | yes | no |
+| who wrote it | yes, as root | no (needs Endpoint Security entitlement) | no |
+| desktop notifications | `notify-send` | yes | no |
+
 ## Limits
 
-- `watch` cannot yet say *which process* wrote a file. That needs fanotify (Linux) or
-  Endpoint Security (macOS); see the roadmap.
-- Revert happens after the write, not before it. A payload that runs in that window
-  still runs.
+- `watch` restores files *after* the write. A payload that runs in that window still
+  runs; use `protect` to block writes before they happen.
+- `watch --revert` writes through a temporary file and `rename`, refuses symlinked
+  directories, and never follows a symlink at the target. A race between that check
+  and the write is still possible in a directory the attacker controls, so prefer
+  running `--revert` as your own user; running `watch` as root for attribution while
+  reverting gives that race root's permissions.
+- `watch --revert` restores the whole approved file. For a file that also holds other
+  state (such as `~/.claude.json`), changes made after `lock` are moved to quarantine,
+  not lost.
 - `--home` on Linux uses one inotify watch per directory; very large home directories
-  can hit `fs.inotify.max_user_watches`.
-- Linux and macOS only for now.
+  can hit `fs.inotify.max_user_watches` (`execlock doctor` shows the limit).
+- Surface coverage is only as good as the registry. A tool that adds a new
+  auto-executing file is invisible until someone adds it.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Security issues: [SECURITY.md](SECURITY.md).
 
 ## License
 

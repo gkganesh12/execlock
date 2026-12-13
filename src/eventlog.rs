@@ -1,7 +1,7 @@
 //! Hash-chained JSONL log of watch events: each line records the SHA-256 of the
 //! previous line in `prev`, so edits or deletions inside the log are detectable.
 
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::io::Write;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -9,6 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::Result;
 use serde_json::{Map, Value};
 
+use crate::fsutil;
 use crate::hash::{canonical_json, sha256_hex};
 
 const GENESIS: &str = "0000000000000000000000000000000000000000000000000000000000000000";
@@ -30,7 +31,7 @@ pub fn append(state_dir: &Path, event: &Value) -> Result<()> {
     }
     obj.insert("ts".into(), ts.into());
     obj.insert("prev".into(), prev.into());
-    let mut f = OpenOptions::new().create(true).append(true).open(&path)?;
+    let mut f = fsutil::open_append_nofollow(&path)?;
     writeln!(f, "{}", canonical_json(&Value::Object(obj)))?;
     Ok(())
 }

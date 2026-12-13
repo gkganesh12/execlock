@@ -1,0 +1,32 @@
+# Rendered by scripts/render-formula.sh from a release's SHA256SUMS.
+# Do not edit the generated execlock.rb by hand.
+class Execlock < Formula
+  desc "Pin and guard the files AI coding agents and IDEs execute automatically"
+  homepage "https://github.com/gkganesh12/execlock"
+  version "@VERSION@"
+  license "Apache-2.0"
+
+  on_macos do
+    url "https://github.com/gkganesh12/execlock/releases/download/v@VERSION@/execlock-universal-apple-darwin.tar.gz"
+    sha256 "@SHA_MACOS@"
+  end
+
+  on_linux do
+    on_intel do
+      url "https://github.com/gkganesh12/execlock/releases/download/v@VERSION@/execlock-x86_64-unknown-linux-musl.tar.gz"
+      sha256 "@SHA_LINUX_X86_64@"
+    end
+    on_arm do
+      url "https://github.com/gkganesh12/execlock/releases/download/v@VERSION@/execlock-aarch64-unknown-linux-musl.tar.gz"
+      sha256 "@SHA_LINUX_AARCH64@"
+    end
+  end
+
+  def install
+    bin.install "execlock"
+  end
+
+  test do
+    assert_match version.to_s, shell_output("#{bin}/execlock --version")
+  end
+end

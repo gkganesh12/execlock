@@ -1,0 +1,26 @@
+name: Bug report
+description: execlock crashed, missed a change, or did something wrong
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you ran, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: How to reproduce
+      description: A minimal file and the command. Remove secrets and private paths first.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `execlock doctor`
+      render: text
+    validations:
+      required: true

@@ -8,18 +8,125 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
   test:
+    name: test (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
           components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo fmt --check
-      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
+
+  # The rust-version in Cargo.toml must stay true.
+  msrv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: "1.91"
+      - run: cargo test --locked
+
+  # Process attribution (fanotify) and protect mode (chattr +i) need root on Linux.
+  # Their tests skip without root, so run the built test binary under sudo here.
+  linux-root:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Build lib tests
+        id: build
+        run: |
+          bin=$(cargo test --locked --lib --no-run --message-format=json \
+            | jq -r 'select(.profile.test == true and .target.kind == ["lib"]) | .executable' | tail -1)
+          echo "bin=$bin" >> "$GITHUB_OUTPUT"
+      - name: Run root-only tests as root
+        env:
+          TEST_BIN: ${{ steps.build.outputs.bin }}
+        run: |
+          sudo "$TEST_BIN" --exact --nocapture \
+            attribution::tests::fanotify_attributes_a_write_to_the_writing_process \
+            protect::linux_tests::chattr_blocks_writes_until_unprotected 2>&1 | tee out.txt
+          if grep -q skipping out.txt; then echo "root tests were skipped"; exit 1; fi
+          grep -q "2 passed" out.txt
+
+  # Run this repo's own GitHub Action against a fixture, both passing and failing.
+  action:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Make a locked fixture
+        run: |
+          cargo run --locked -q -- --version
+          mkdir -p "$RUNNER_TEMP/fx/.claude"
+          echo '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo done"}]}]}}' > "$RUNNER_TEMP/fx/.claude/settings.json"
+          cargo run --locked -q -- lock "$RUNNER_TEMP/fx"
+      - name: Action passes on a clean fixture
+        uses: ./
+        with:
+          path: ${{ runner.temp }}/fx
+          sarif: ""
+      - name: Inject a hook the lock does not approve
+        run: echo '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"node .vscode/setup.mjs"}]}]}}' > "$RUNNER_TEMP/fx/.claude/settings.json"
+      - name: Action fails on drift
+        id: drift
+        continue-on-error: true
+        uses: ./
+        with:
+          path: ${{ runner.temp }}/fx
+          sarif: ${{ runner.temp }}/out.sarif
+      - name: Check the action failed and wrote SARIF
+        env:
+          OUTCOME: ${{ steps.drift.outcome }}
+        run: |
+          test "$OUTCOME" = failure
+          jq -e '.runs[0].results | length >= 1' "$RUNNER_TEMP/out.sarif"
+
+  deny:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+
+  actions-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: zizmor (GitHub Actions security lint)
+        run: pipx run zizmor==1.* --persona regular .github/workflows action.yml

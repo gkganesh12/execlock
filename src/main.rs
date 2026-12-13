@@ -1,17 +1,18 @@
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
+use std::process::{Command, ExitCode};
 
-use anyhow::{Context, Result};
-use clap::{Args, Parser, Subcommand};
+use anyhow::{Context, Result, bail};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 
 use execlock::diff::diff;
 use execlock::lockfile::Lockfile;
-use execlock::model::Finding;
+use execlock::model::{Finding, Severity};
 use execlock::registry::Registry;
 use execlock::scan::{ScanResult, scan};
 use execlock::store::Store;
-use execlock::{sarif, watch};
+use execlock::watch::WatchOptions;
+use execlock::{attribution, notify, protect, sarif, signatures, signing, watch};
 
 /// Pin and guard the files AI coding agents and IDEs execute automatically.
 #[derive(Parser)]
@@ -33,20 +34,43 @@ struct Target {
     lockfile: Option<PathBuf>,
 }
 
+#[derive(Clone, Copy, ValueEnum)]
+enum Level {
+    Low,
+    Medium,
+    High,
+}
+
+impl From<Level> for Severity {
+    fn from(l: Level) -> Self {
+        match l {
+            Level::Low => Severity::Low,
+            Level::Medium => Severity::Medium,
+            Level::High => Severity::High,
+        }
+    }
+}
+
 #[derive(Subcommand)]
 enum Cmd {
-    /// List every auto-exec entry (hooks, folder-open tasks, MCP servers, git hooks...)
+    /// List every auto-exec entry and flag suspicious ones
     Scan {
         #[command(flatten)]
         target: Target,
         /// Print machine-readable JSON
         #[arg(long)]
         json: bool,
+        /// Exit 1 if any finding is at least this severe
+        #[arg(long, value_enum)]
+        fail_on: Option<Level>,
     },
     /// Approve the current state: write agent.lock and snapshot files for revert
     Lock {
         #[command(flatten)]
         target: Target,
+        /// Sign agent.lock with this SSH private key (writes agent.lock.sig)
+        #[arg(long, value_name = "KEY")]
+        sign: Option<PathBuf>,
     },
     /// Compare against agent.lock and report unapproved changes
     Verify {
@@ -58,6 +82,9 @@ enum Cmd {
         /// Also write results as SARIF 2.1.0 to this file
         #[arg(long)]
         sarif: Option<PathBuf>,
+        /// Require agent.lock to be signed by a key in this OpenSSH allowed_signers file
+        #[arg(long, value_name = "FILE")]
+        allowed_signers: Option<PathBuf>,
     },
     /// Watch surfaces and alert on unapproved changes as they happen
     Watch {
@@ -66,7 +93,25 @@ enum Cmd {
         /// Restore the approved copy (quarantining the changed one) instead of only alerting
         #[arg(long)]
         revert: bool,
+        /// Also show a desktop notification for each alert
+        #[arg(long)]
+        notify: bool,
+        /// Require agent.lock to be signed by a key in this allowed_signers file before watching
+        #[arg(long, value_name = "FILE")]
+        allowed_signers: Option<PathBuf>,
     },
+    /// Make approved surface files and agent.lock immutable, blocking writes before they happen
+    Protect {
+        #[command(flatten)]
+        target: Target,
+    },
+    /// Remove the immutable flag set by `protect`
+    Unprotect {
+        #[command(flatten)]
+        target: Target,
+    },
+    /// Show which capabilities work on this machine
+    Doctor,
 }
 
 struct Ctx {
@@ -77,20 +122,49 @@ struct Ctx {
 fn resolve(t: &Target) -> Result<Ctx> {
     let (root, home) = if t.home {
         (
-            PathBuf::from(std::env::var_os("HOME").context("HOME is not set")?),
+            home_dir().context("cannot find your home directory (HOME / USERPROFILE)")?,
             true,
         )
     } else {
         (t.path.clone().unwrap_or_else(|| PathBuf::from(".")), false)
     };
+    // dunce: plain paths on Windows (no \\?\ prefix), so watcher events match the root.
     let root =
-        fs::canonicalize(&root).with_context(|| format!("cannot open {}", root.display()))?;
+        dunce::canonicalize(&root).with_context(|| format!("cannot open {}", root.display()))?;
     let lock_path = match &t.lockfile {
         Some(p) => p.clone(),
         None if home => root.join(".config/execlock/agent.lock"),
         None => root.join("agent.lock"),
     };
     Ok(Ctx { root, lock_path })
+}
+
+fn home_dir() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .filter(|h| !h.is_empty())
+        .map(PathBuf::from)
+}
+
+fn require_lock(ctx: &Ctx) -> Result<Option<Lockfile>> {
+    Ok(require_lock_bytes(ctx)?.map(|(lock, _)| lock))
+}
+
+/// The lockfile and the exact bytes it was parsed from, so a signature check
+/// covers what is enforced (no window to swap the file between check and parse).
+fn require_lock_bytes(ctx: &Ctx) -> Result<Option<(Lockfile, Vec<u8>)>> {
+    if !ctx.lock_path.exists() {
+        eprintln!(
+            "execlock: no lockfile at {}; run `execlock lock` first",
+            ctx.lock_path.display()
+        );
+        return Ok(None);
+    }
+    let bytes =
+        fs::read(&ctx.lock_path).with_context(|| format!("reading {}", ctx.lock_path.display()))?;
+    let lock =
+        Lockfile::parse(&bytes).with_context(|| format!("parsing {}", ctx.lock_path.display()))?;
+    Ok(Some((lock, bytes)))
 }
 
 fn main() -> ExitCode {
@@ -106,7 +180,11 @@ fn main() -> ExitCode {
 fn run(cli: Cli) -> Result<ExitCode> {
     let reg = Registry::builtin();
     match cli.cmd {
-        Cmd::Scan { target, json } => {
+        Cmd::Scan {
+            target,
+            json,
+            fail_on,
+        } => {
             let ctx = resolve(&target)?;
             let res = scan(&ctx.root, &reg)?;
             if json {
@@ -114,10 +192,24 @@ fn run(cli: Cli) -> Result<ExitCode> {
             } else {
                 print_scan(&res);
             }
-            Ok(ExitCode::SUCCESS)
+            let failed = fail_on.is_some_and(|lvl| {
+                let min: Severity = lvl.into();
+                res.findings.iter().any(|f| f.severity >= min)
+            });
+            Ok(if failed {
+                ExitCode::from(1)
+            } else {
+                ExitCode::SUCCESS
+            })
         }
-        Cmd::Lock { target } => {
+        Cmd::Lock { target, sign } => {
             let ctx = resolve(&target)?;
+            if ctx.lock_path.exists() && protect::is_protected(&ctx.lock_path).unwrap_or(false) {
+                bail!(
+                    "{} is protected; run `execlock unprotect` first",
+                    ctx.lock_path.display()
+                );
+            }
             let res = scan(&ctx.root, &reg)?;
             let store = Store::open(&ctx.root)?;
             for f in &res.files {
@@ -133,6 +225,23 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 "Locked {entries} auto-exec entries across {files} files -> {}",
                 ctx.lock_path.display()
             );
+            match sign {
+                Some(key) => {
+                    let sig = signing::sign(&ctx.lock_path, &key)?;
+                    println!("Signed -> {}", sig.display());
+                }
+                None => {
+                    // An old signature no longer matches the new lockfile.
+                    let sig = signing::sig_path(&ctx.lock_path);
+                    if sig.exists() {
+                        fs::remove_file(&sig)?;
+                        println!(
+                            "Removed stale {}; re-run with --sign to sign.",
+                            sig.display()
+                        );
+                    }
+                }
+            }
             println!(
                 "Review it, then commit it. Local snapshots for revert are in .execlock/ (git-ignored)."
             );
@@ -142,16 +251,21 @@ fn run(cli: Cli) -> Result<ExitCode> {
             target,
             frozen,
             sarif: sarif_out,
+            allowed_signers,
         } => {
             let ctx = resolve(&target)?;
-            if !ctx.lock_path.exists() {
-                eprintln!(
-                    "execlock: no lockfile at {}; run `execlock lock` first",
-                    ctx.lock_path.display()
-                );
+            let Some((lock, lock_bytes)) = require_lock_bytes(&ctx)? else {
                 return Ok(ExitCode::from(2));
+            };
+            if let Some(allowed) = allowed_signers {
+                match signing::verify(&ctx.lock_path, &lock_bytes, &allowed) {
+                    Ok(who) => println!("Signature OK: agent.lock approved by {who}"),
+                    Err(e) => {
+                        println!("SIGNATURE FAILED: {e:#}");
+                        return Ok(ExitCode::from(1));
+                    }
+                }
             }
-            let lock = Lockfile::read(&ctx.lock_path)?;
             let res = scan(&ctx.root, &reg)?;
             let drifts = diff(&lock, &res.files);
             if let Some(path) = sarif_out {
@@ -189,21 +303,190 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 ExitCode::SUCCESS
             })
         }
-        Cmd::Watch { target, revert } => {
+        Cmd::Watch {
+            target,
+            revert,
+            notify,
+            allowed_signers,
+        } => {
             let ctx = resolve(&target)?;
-            if !ctx.lock_path.exists() {
-                eprintln!(
-                    "execlock: no lockfile at {}; run `execlock lock` first",
-                    ctx.lock_path.display()
-                );
+            let Some((lock, lock_bytes)) = require_lock_bytes(&ctx)? else {
                 return Ok(ExitCode::from(2));
+            };
+            if let Some(allowed) = allowed_signers {
+                let who = signing::verify(&ctx.lock_path, &lock_bytes, &allowed)
+                    .context("refusing to watch with an untrusted lockfile")?;
+                eprintln!("execlock: agent.lock approved by {who}");
             }
-            let lock = Lockfile::read(&ctx.lock_path)?;
             let store = Store::open(&ctx.root)?;
-            watch::run(&ctx.root, &reg, &lock, &ctx.lock_path, &store, revert)?;
+            watch::run(
+                &ctx.root,
+                &reg,
+                &lock,
+                &ctx.lock_path,
+                &store,
+                WatchOptions { revert, notify },
+            )?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Protect { target } => set_protection(&target, true),
+        Cmd::Unprotect { target } => set_protection(&target, false),
+        Cmd::Doctor => {
+            doctor();
             Ok(ExitCode::SUCCESS)
         }
     }
+}
+
+/// Protect: every locked file that has executable entries, plus agent.lock and its
+/// signature. Unprotect: every locked file, plus agent.lock and its signature.
+fn set_protection(target: &Target, on: bool) -> Result<ExitCode> {
+    if let Err(why) = protect::availability() {
+        eprintln!("execlock: protect mode unavailable: {why}");
+        return Ok(ExitCode::from(2));
+    }
+    let ctx = resolve(target)?;
+    let Some(lock) = require_lock(&ctx)? else {
+        return Ok(ExitCode::from(2));
+    };
+    let mut paths: Vec<PathBuf> = lock
+        .files
+        .iter()
+        .filter(|f| !on || !f.entries.is_empty())
+        .map(|f| ctx.root.join(&f.path))
+        .collect();
+    paths.push(ctx.lock_path.clone());
+    paths.push(signing::sig_path(&ctx.lock_path));
+
+    let mut changed = 0;
+    let mut failed = 0;
+    for p in &paths {
+        let Ok(meta) = fs::symlink_metadata(p) else {
+            continue; // not there: nothing to protect
+        };
+        // The flag would land on the link, not the file it points to, so a write
+        // through the link would still succeed. Refuse rather than report success.
+        if meta.file_type().is_symlink() {
+            failed += 1;
+            eprintln!(
+                "execlock: {} is a symlink; not protected (protect its target directly)",
+                display_rel(&ctx.root, p)
+            );
+            continue;
+        }
+        if !meta.is_file() {
+            continue;
+        }
+        // Lockfile paths are validated on read; also refuse anything that resolves
+        // outside the root through a symlinked directory.
+        let is_lock_file = *p == ctx.lock_path || *p == signing::sig_path(&ctx.lock_path);
+        if !is_lock_file && !dunce::canonicalize(p).is_ok_and(|c| c.starts_with(&ctx.root)) {
+            failed += 1;
+            eprintln!(
+                "execlock: {} resolves outside {}; not protected",
+                display_rel(&ctx.root, p),
+                ctx.root.display()
+            );
+            continue;
+        }
+        match protect::set(p, on) {
+            Ok(true) => {
+                changed += 1;
+                println!(
+                    "{}  {}",
+                    if on { "protected  " } else { "unprotected" },
+                    display_rel(&ctx.root, p)
+                );
+            }
+            Ok(false) => {}
+            Err(e) => {
+                failed += 1;
+                eprintln!("execlock: {e:#}");
+            }
+        }
+    }
+    if on {
+        println!(
+            "\n{changed} file(s) are now immutable. Tools that edit them will fail until you run `execlock unprotect`."
+        );
+    } else {
+        println!("\n{changed} file(s) unprotected.");
+    }
+    Ok(if failed > 0 {
+        ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
+    })
+}
+
+fn doctor() {
+    let line = |ok: bool, name: &str, detail: &str| {
+        println!(
+            "  [{}] {:<24} {}",
+            if ok { "ok" } else { "--" },
+            name,
+            detail
+        );
+    };
+    println!(
+        "execlock {} ({} {})",
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    );
+    line(true, "scan / lock / verify", "available");
+    line(true, "watch", "available (filesystem events)");
+    match attribution::availability() {
+        Ok(()) => line(true, "process attribution", "available (fanotify)"),
+        Err(why) => line(false, "process attribution", &why),
+    }
+    match protect::availability() {
+        Ok(()) => line(true, "protect mode", "available"),
+        Err(why) => line(false, "protect mode", &why),
+    }
+    match notify::availability() {
+        Ok(prog) => line(true, "desktop notifications", &format!("via {prog}")),
+        Err(why) => line(false, "desktop notifications", &why),
+    }
+    match ssh_version() {
+        Some((v, true)) => line(true, "lockfile signing", &format!("ssh-keygen ({v})")),
+        Some((v, false)) => line(
+            false,
+            "lockfile signing",
+            &format!("{v} is older than OpenSSH 8.0"),
+        ),
+        None => line(false, "lockfile signing", "ssh-keygen not found"),
+    }
+    if let Ok(n) = fs::read_to_string("/proc/sys/fs/inotify/max_user_watches") {
+        line(
+            true,
+            "inotify watch limit",
+            &format!(
+                "{} (raise fs.inotify.max_user_watches for large --home trees)",
+                n.trim()
+            ),
+        );
+    }
+    println!(
+        "  {} suspicious-pattern signatures loaded",
+        signatures::builtin().all().len()
+    );
+}
+
+/// `ssh -V` prints e.g. "OpenSSH_9.8p1, LibreSSL 3.3.6" to stderr. Returns the version
+/// string and whether it is at least 8.0 (needed for `ssh-keygen -Y`).
+fn ssh_version() -> Option<(String, bool)> {
+    let out = Command::new("ssh").arg("-V").output().ok()?;
+    let text =
+        String::from_utf8_lossy(&out.stderr).to_string() + &String::from_utf8_lossy(&out.stdout);
+    let v = text
+        .split([',', ' '])
+        .find(|t| t.contains("OpenSSH_"))?
+        .trim()
+        .to_string();
+    let num = v.split('_').nth(1)?;
+    let major: u32 = num.split('.').next()?.parse().ok()?;
+    Some((v, major >= 8))
 }
 
 fn display_rel(root: &Path, p: &Path) -> String {
@@ -228,6 +511,16 @@ fn print_scan(res: &ScanResult) {
         res.entry_count(),
         shown
     );
+    let suspicious = res
+        .findings
+        .iter()
+        .filter(|f| f.rule.starts_with("suspicious/") && f.severity >= Severity::Medium)
+        .count();
+    if suspicious > 0 {
+        println!(
+            "{suspicious} suspicious finding(s) at medium or high severity: review them above."
+        );
+    }
     if res.unreadable > 0 {
         println!("note: {} paths could not be read.", res.unreadable);
     }
@@ -236,6 +529,13 @@ fn print_scan(res: &ScanResult) {
 fn print_findings(findings: &[Finding]) {
     for f in findings {
         let loc = f.line.map(|l| format!(":{l}")).unwrap_or_default();
-        eprintln!("warning: {}{} [{}] {}", f.path, loc, f.rule, f.message);
+        eprintln!(
+            "{}: {}{} [{}] {}",
+            f.severity.label(),
+            f.path,
+            loc,
+            f.rule,
+            f.message
+        );
     }
 }

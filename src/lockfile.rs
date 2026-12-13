@@ -40,15 +40,32 @@ impl Lockfile {
     }
 
     pub fn read(path: &Path) -> Result<Self> {
-        let text =
-            fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-        let lock: Lockfile =
-            toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
+        let bytes = fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+        Self::parse(&bytes).with_context(|| format!("parsing {}", path.display()))
+    }
+
+    /// Parse lockfile bytes. Used directly when the same bytes were just checked
+    /// against a signature, so nothing can swap the file in between.
+    pub fn parse(bytes: &[u8]) -> Result<Self> {
+        let text = std::str::from_utf8(bytes).context("agent.lock is not UTF-8")?;
+        let lock: Lockfile = toml::from_str(text)?;
         if lock.version != VERSION {
             bail!(
                 "unsupported agent.lock version {} (expected {VERSION})",
                 lock.version
             );
+        }
+        // A lockfile can come from someone else's repository. Its paths must stay
+        // inside the root: no absolute paths, `..`, or backslashes.
+        for f in &lock.files {
+            let p = Path::new(&f.path);
+            let plain = !f.path.is_empty()
+                && !f.path.contains('\\')
+                && p.components()
+                    .all(|c| matches!(c, std::path::Component::Normal(_)));
+            if !plain {
+                bail!("unsafe path in agent.lock: {:?}", f.path);
+            }
         }
         Ok(lock)
     }
@@ -91,5 +108,27 @@ mod tests {
         assert!(text.contains("version = 1"));
         assert!(text.contains("[[file.entry]]"));
         assert_eq!(Lockfile::read(&p).unwrap(), lock);
+    }
+
+    #[test]
+    fn rejects_paths_outside_the_root() {
+        let rec = |path: &str| FileRecord {
+            path: path.into(),
+            surface: "claude.settings".into(),
+            file_sha256: "x".into(),
+            entries: vec![],
+        };
+        let text = |path: &str| toml::to_string(&Lockfile::new(vec![rec(path)])).unwrap();
+        assert_eq!(
+            Lockfile::parse(text(".claude/settings.json").as_bytes())
+                .unwrap()
+                .files
+                .len(),
+            1
+        );
+        for bad in ["/etc/shadow", "../x", "a/../../b", "C:\\x", "a\\..\\b", ""] {
+            let err = Lockfile::parse(text(bad).as_bytes()).unwrap_err();
+            assert!(err.to_string().contains("unsafe path"), "{bad}: {err}");
+        }
     }
 }

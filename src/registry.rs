@@ -20,6 +20,13 @@ pub enum ParserKind {
     VscodeExtension,
     Instructions,
     WholeFile,
+    HooksFile,
+    AgentConfig,
+    ClaudeJson,
+    ZedSettings,
+    ZedTasks,
+    OpencodeConfig,
+    JetbrainsWorkspace,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -32,14 +39,27 @@ pub struct Surface {
     pub exclude: Vec<String>,
 }
 
+/// A folder (relative to the scan root) that holds user-level agent or editor
+/// config and is always scanned, even inside a folder the walk skips for speed
+/// (`~/Library` on macOS, `~/AppData` on Windows).
+#[derive(Debug, Clone, Deserialize)]
+pub struct ConfigDir {
+    pub path: String,
+    /// How many levels below `path` to look (1 = only files directly in it).
+    pub depth: usize,
+}
+
 #[derive(Deserialize)]
 struct RegistryFile {
     surface: Vec<Surface>,
+    #[serde(default)]
+    config_dir: Vec<ConfigDir>,
 }
 
 pub struct Registry {
     surfaces: Vec<Surface>,
     matchers: Vec<(GlobSet, GlobSet)>,
+    config_dirs: Vec<ConfigDir>,
 }
 
 fn build_set(patterns: &[String]) -> Result<GlobSet> {
@@ -75,11 +95,16 @@ impl Registry {
         Ok(Self {
             surfaces: file.surface,
             matchers,
+            config_dirs: file.config_dir,
         })
     }
 
     pub fn surfaces(&self) -> &[Surface] {
         &self.surfaces
+    }
+
+    pub fn config_dirs(&self) -> &[ConfigDir] {
+        &self.config_dirs
     }
 
     /// The surface a root-relative, `/`-separated path belongs to, if any.
@@ -128,5 +153,55 @@ mod tests {
         assert_eq!(id("src/main.rs"), None);
         assert_eq!(id(".vscode/extensions.json"), None);
         assert_eq!(id(".git/hooks/sub/dir/x"), None);
+    }
+
+    #[test]
+    fn new_agent_surfaces_and_first_match_order() {
+        let cases = [
+            (".claude.json", "claude.user-config"),
+            (".cursor/hooks.json", "agent.hooks"),
+            (".github/hooks/audit.json", "agent.hooks"),
+            (".devin/hooks.v1.json", "agent.hooks"),
+            (".kiro/hooks/lint.json", "agent.hooks"),
+            (".kiro/hooks/old.kiro.hook", "agent.hooks-legacy"),
+            (".gemini/settings.json", "agent.config"),
+            (".config/devin/config.json", "agent.config"),
+            (".kiro/settings/mcp.json", "mcp.config"),
+            (".config/devin/mcp_config.json", "mcp.config"),
+            (
+                "Library/Application Support/Claude/claude_desktop_config.json",
+                "mcp.config",
+            ),
+            (
+                "Library/Application Support/Code/User/mcp.json",
+                "mcp.config",
+            ),
+            (
+                "Library/Application Support/Code/User/settings.json",
+                "vscode.settings",
+            ),
+            (
+                "AppData/Roaming/Code/User/profiles/abc/tasks.json",
+                "vscode.tasks",
+            ),
+            (".config/Code/User/tasks.json", "vscode.tasks"),
+            (".config/zed/settings.json", "zed.settings"),
+            (".zed/tasks.json", "zed.tasks"),
+            ("AppData/Roaming/Zed/settings.json", "zed.settings"),
+            ("opencode.jsonc", "opencode.config"),
+            (".opencode/plugins/notify.ts", "agent.plugins"),
+            (".config/opencode/plugins/x.js", "agent.plugins"),
+            (".idea/workspace.xml", "jetbrains.workspace"),
+            // Hooks win over the rules folder that contains them.
+            (".clinerules/hooks/PreToolUse", "cline.hooks"),
+            (".clinerules/style.md", "agent.instructions"),
+            (".roo/rules-code/a.md", "agent.instructions"),
+            (".kiro/steering/product.md", "agent.instructions"),
+        ];
+        for (path, want) in cases {
+            assert_eq!(id(path).as_deref(), Some(want), "{path}");
+        }
+        assert_eq!(id(".idea/misc.xml"), None);
+        assert_eq!(id(".github/hooks/readme.md"), None);
     }
 }

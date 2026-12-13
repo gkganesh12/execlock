@@ -2,7 +2,9 @@
 name = "execlock"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.91"
+repository = "https://github.com/gkganesh12/execlock"
+homepage = "https://github.com/gkganesh12/execlock"
 description = "Pin and guard the files AI coding agents and IDEs execute automatically (hooks, folder-open tasks, MCP servers, git hooks)."
 license = "Apache-2.0"
 readme = "README.md"
@@ -12,6 +14,7 @@ categories = ["command-line-utilities", "development-tools"]
 [dependencies]
 anyhow = "1.0.105"
 clap = { version = "4.6.10", features = ["derive"] }
+dunce = "1.0.5"
 globset = "0.4.22"
 notify = "9.0.0"
 regex = "1.13.2"
@@ -30,3 +33,9 @@ tempfile = "3.27.0"
 lto = true
 codegen-units = 1
 strip = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+nix = { version = "0.32.0", features = ["fanotify", "fs", "user"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2.191"
