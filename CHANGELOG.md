@@ -6,6 +6,12 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Homebrew: `brew install gkganesh12/tap/execlock`. The formula now uses the
+  per-architecture macOS archives, and the release workflow lints it with
+  `brew style`.
+
 ## [0.1.0] - 2026-12-13
 
 ### Added

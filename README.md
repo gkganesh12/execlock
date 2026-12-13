@@ -61,7 +61,14 @@ changes. For sandboxing agents themselves, see projects like
 
 ## Install
 
-macOS and Linux (x86_64 and arm64; static binaries, checksum-verified):
+Homebrew (macOS and Linux):
+
+```bash
+brew install gkganesh12/tap/execlock
+```
+
+Or the install script (macOS and Linux, x86_64 and arm64; static binaries,
+checksum-verified):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/gkganesh12/execlock/main/install.sh | sh

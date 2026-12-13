@@ -3,7 +3,6 @@
 class Execlock < Formula
   desc "Pin and guard the files AI coding agents and IDEs execute automatically"
   homepage "https://github.com/gkganesh12/execlock"
-  version "@VERSION@"
   license "Apache-2.0"
 
   on_macos do
