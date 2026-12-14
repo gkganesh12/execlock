@@ -109,6 +109,8 @@ jobs:
           # Lint as Homebrew would in a tap (outside one, other rules apply).
           export HOMEBREW_NO_AUTO_UPDATE=1
           brew tap-new --no-git execlock-ci/check
+          # Homebrew 7 refuses to load formulae from a tap nobody has trusted.
+          brew trust execlock-ci/check
           cp dist/execlock.rb "$(brew --repository execlock-ci/check)/Formula/"
           brew style execlock-ci/check/execlock
           brew audit --except=installed --tap=execlock-ci/check
