@@ -3,12 +3,16 @@
 Done in 0.1.0: scan, lock, verify, watch with revert, SARIF, hash-chained log,
 suspicious patterns, signed approvals, protect mode, Linux process attribution,
 notifications, doctor, Windows support, release pipeline, pre-commit hooks, evals, and
-surfaces for twelve agents and editors (see the README). This file lists what is left, in rough priority order.
+surfaces for twelve agents and editors (see the README).
+
+Done in 0.2.0: `execlock mcp` (read-only checks for AI agents over MCP), a Homebrew
+tap, and notes for packages and images fetched without an exact version or digest.
+
+This file lists what is left, in rough priority order.
 
 ## Next
 
-1. **Distribution:** a Homebrew tap from the generated formula, and `cargo install
-   execlock` from crates.io.
+1. **Distribution:** `cargo install execlock` from crates.io.
 2. **A larger real-world sample:** more surfaces and a random rather than
    best-match sample, to put a better number on false positives
    ([current sample](evals/realworld/README.md)).

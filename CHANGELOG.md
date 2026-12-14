@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-14
+
 ### Added
 
 - `execlock mcp`: a read-only MCP server (stdio) with `scan`, `verify` and
@@ -16,6 +18,22 @@ All notable changes are listed here. The format follows
 - Homebrew: `brew install gkganesh12/tap/execlock`. The formula now uses the
   per-architecture macOS archives, and the release workflow lints it with
   `brew style`.
+- `scan` notes packages and images fetched at run time without an exact version
+  or digest (`suspicious/unpinned-package`, low): `npx`, `npm exec`, `pnpm dlx`,
+  `yarn dlx`, `bunx`, `uvx`, `uv tool run`, `pipx run`, `docker run` and
+  `podman run`, in MCP servers, hooks and tasks.
+
+### Changed
+
+- `suspicious/unpinned-npx` is replaced by `suspicious/unpinned-package`. It now
+  also reports `npx` without `-y` in MCP servers (npx installs without asking when
+  stdin is not a terminal, which is how MCP clients start servers), and treats
+  only exact versions as pinned: `@1`, `@^1.2` and `@beta` were accepted before.
+
+### Fixed
+
+- Redaction no longer masks words that merely contain a token prefix:
+  `task-master-ai` was shown as `ta[REDACTED]` because it contains `sk-`.
 
 ## [0.1.0] - 2026-12-13
 
@@ -54,5 +72,6 @@ All notable changes are listed here. The format follows
 - One finding per entry and rule (npx notes printed twice), snippets show the rest
   of the command, and findings print most severe first.
 
-[Unreleased]: https://github.com/gkganesh12/execlock/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/gkganesh12/execlock/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/gkganesh12/execlock/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/gkganesh12/execlock/releases/tag/v0.1.0

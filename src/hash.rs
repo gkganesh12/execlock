@@ -54,7 +54,7 @@ fn redaction_rules() -> &'static [(Regex, &'static str)] {
                 "${1}[REDACTED]",
             ),
             rule(
-                r"(?:ghp_|gho_|ghs_|ghu_|github_pat_|sk-ant-|sk-|xox[abprs]-|AKIA|glpat-)[A-Za-z0-9_\-]{8,}",
+                r"\b(?:ghp_|gho_|ghs_|ghu_|github_pat_|sk-ant-|sk-|xox[abprs]-|AKIA|glpat-)[A-Za-z0-9_\-]{8,}",
                 "[REDACTED]",
             ),
             rule(r"(://[^/\s:@]+:)[^@\s/]+@", "${1}[REDACTED]@"),
@@ -104,6 +104,14 @@ mod tests {
             hash_value(&json!({"a": 1, "b": 2})),
             hash_value(&json!({"b": 2, "a": 1}))
         );
+    }
+
+    #[test]
+    fn token_prefixes_only_match_at_a_word_start() {
+        // `task-master-ai` contains `sk-` but is a package name, not a key.
+        let s = "npx -y --package=task-master-ai task-master-ai";
+        assert_eq!(redact(s), s);
+        assert_eq!(redact("KEY=sk-abcdefghijkl"), "KEY=[REDACTED]");
     }
 
     #[test]

@@ -59,6 +59,10 @@ pub fn render(drifts: &[Drift], findings: &[Finding]) -> Value {
             "Invisible or bidirectional characters",
         ),
         rule("execlock/parse-error", "Surface file could not be parsed"),
+        rule(
+            &format!("execlock/{}", crate::unpinned::RULE),
+            crate::unpinned::DESCRIPTION,
+        ),
     ];
     rules.extend(
         signatures::builtin()
