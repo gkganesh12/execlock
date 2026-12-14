@@ -68,9 +68,3 @@ id = "script-in-config-dir"
 severity = "medium"
 description = "runs a script dropped straight into an agent or IDE config folder, where worms hide payloads (hook scripts normally live in a hooks/ subfolder)"
 pattern = '''\b(node|bun|deno|sh|bash|zsh|python[0-9.]*)\s+["']?[^\s"']*(\.vscode|\.claude|\.cursor|\.idea|\.gemini|\.codex|\.github)/[^\s"'/\\]+\.(m?js|cjs|ts|sh|py)\b'''
-
-[[signature]]
-id = "unpinned-npx"
-severity = "low"
-description = "auto-installs the latest version of an npm package on every run (pin a version)"
-pattern = '\bnpx\s+(-y|--yes)\s+("?)(@[a-z0-9._-]+/)?[a-z0-9][a-z0-9._-]*("?)(\s|,|\]|$)'

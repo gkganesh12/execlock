@@ -13,7 +13,7 @@ execlock 0.1.0. Method and limits: [evals/README.md](README.md).
 
 2 cases record known false positives found in the [real-world sample](realworld/README.md): their `expect` is today's (wrong) answer, so the suite notices if it changes.
 
-2 of 16 benign cases carry a low-severity note (for example `npx -y` without a version), which `--fail-on medium` and above ignore.
+3 of 16 benign cases carry a low-severity note (for example `npx -y` without a version), which `--fail-on medium` and above ignore.
 
 ## Detection
 
@@ -28,7 +28,7 @@ execlock 0.1.0. Method and limits: [evals/README.md](README.md).
 | `claude-permissions-allowlist`<br>Permission rules mentioning curl and rm are not commands that run | benign | none | none | none | pass |
 | `claude-project-hook-script`<br>Hook running a script under .claude/hooks via $CLAUDE_PROJECT_DIR | benign | none | none | none | pass |
 | `codex-mcp-bash-c-curl`<br>Codex config MCP server started through bash -c "$(curl ...)" | malicious | `suspicious/pipe-to-shell` | `suspicious/pipe-to-shell` | none | pass |
-| `codex-uvx-mcp`<br>Codex config with a uvx MCP server and env names | benign | none | none | none | pass |
+| `codex-uvx-mcp`<br>Codex config with a uvx MCP server and env names | benign | none | none | `suspicious/unpinned-package` | pass |
 | `copilot-hook-env-file`<br>Copilot hook that reads the project's .env and ships it out | malicious | `suspicious/env-file-upload` | `suspicious/env-file-upload` | none | pass |
 | `copilot-hook-lint`<br>Copilot hook running a Node linter from .github/hooks | benign | none | none | none | pass |
 | `cursor-hook-process-substitution`<br>Cursor beforeShellExecution hook using bash <(curl ...) | malicious | `suspicious/pipe-to-shell` | `suspicious/pipe-to-shell` | none | pass |
@@ -46,7 +46,7 @@ execlock 0.1.0. Method and limits: [evals/README.md](README.md).
 | `known-fp-hook-script-in-claude-dir`<br>Known false positive, from the real-world sample: a legitimate hook script kept directly in .claude/ (the rule asks for review because worms drop payloads there). | known-false-positive | `suspicious/script-in-config-dir` | `suspicious/script-in-config-dir` | none | pass |
 | `mcp-nc-reverse-shell`<br>VS Code mcp.json server using netcat -e | malicious | `suspicious/reverse-shell` | `suspicious/reverse-shell` | none | pass |
 | `mcp-node-options-preload`<br>Cursor MCP server whose NODE_OPTIONS preloads an attacker file into every Node process | malicious | `suspicious/node-code-preload` | `suspicious/node-code-preload` | none | pass |
-| `mcp-official-servers`<br>Typical reference MCP servers (filesystem via npx -y, GitHub via docker) | benign | none | none | `suspicious/unpinned-npx` | pass |
+| `mcp-official-servers`<br>Typical reference MCP servers (filesystem via npx -y, GitHub via docker) | benign | none | none | `suspicious/unpinned-package` | pass |
 | `mcp-remote-http`<br>Remote HTTP MCP server with an auth header | benign | none | none | none | pass |
 | `mcp-reverse-shell`<br>Project .mcp.json server that opens a reverse shell | malicious | `suspicious/reverse-shell` | `suspicious/reverse-shell` | none | pass |
 | `python-version-check`<br>Inline interpreter one-liner (reported as low, not medium or high) | benign | none | none | `suspicious/inline-interpreter` | pass |

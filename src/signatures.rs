@@ -80,10 +80,6 @@ impl Signatures {
         for e in entries.iter().filter(|e| !e.exec_text.is_empty()) {
             let mut seen = std::collections::HashSet::new();
             for mut f in self.check(path, &e.exec_text) {
-                // `check_entries` reports npx entries more precisely, by package.
-                if f.rule == "suspicious/unpinned-npx" && is_npx(e) {
-                    continue;
-                }
                 if !seen.insert(f.rule.clone()) {
                     continue;
                 }
@@ -122,43 +118,6 @@ impl Signatures {
     }
 }
 
-/// Structured check for MCP-style entries, where `npx`, `-y` and the package sit in
-/// separate JSON fields that a line pattern cannot see together.
-pub fn check_entries(path: &str, entries: &[ExecEntry]) -> Vec<Finding> {
-    entries
-        .iter()
-        .filter(|e| is_npx(e))
-        .filter(|e| e.args.iter().any(|a| a == "-y" || a == "--yes"))
-        .filter_map(|e| {
-            let pkg = e.args.iter().find(|a| !a.starts_with('-'))?;
-            (!is_pinned(pkg)).then(|| Finding {
-                path: path.to_string(),
-                line: None,
-                rule: "suspicious/unpinned-npx".into(),
-                severity: Severity::Low,
-                message: format!(
-                    "{}: auto-installs the latest `{pkg}` on every run (pin a version)",
-                    e.trigger
-                ),
-            })
-        })
-        .collect()
-}
-
-fn is_npx(e: &ExecEntry) -> bool {
-    let cmd = e.command.as_deref().unwrap_or("");
-    cmd == "npx" || cmd.ends_with("/npx") || cmd.ends_with("\\npx.cmd")
-}
-
-/// `name@1.2.3` or `@scope/name@1.2.3`; `@latest` and `@next` do not count.
-fn is_pinned(pkg: &str) -> bool {
-    let version = match pkg.strip_prefix('@') {
-        Some(rest) => rest.split_once('@').map(|(_, v)| v),
-        None => pkg.split_once('@').map(|(_, v)| v),
-    };
-    matches!(version, Some(v) if !v.is_empty() && v != "latest" && v != "next")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -194,7 +153,6 @@ mod tests {
                 "script-in-config-dir",
                 "\"command\": \"node .vscode/setup.mjs\"",
             ),
-            ("unpinned-npx", "\"args\": [\"npx -y some-mcp-server\"]"),
         ];
         assert_eq!(
             positives.len(),
@@ -233,7 +191,7 @@ mod tests {
         let all: Vec<_> = builtin()
             .check_exec("f", std::slice::from_ref(&npx))
             .into_iter()
-            .chain(check_entries("f", &[npx]))
+            .chain(crate::unpinned::check_entries("f", &[npx]))
             .collect();
         assert_eq!(all.len(), 1, "{all:?}");
     }
@@ -300,30 +258,6 @@ mod tests {
                 ids(text)
             );
         }
-    }
-
-    #[test]
-    fn structured_unpinned_npx() {
-        use serde_json::json;
-        let mk = |args: &[&str]| {
-            ExecEntry::structured(
-                "mcp:x",
-                Some("npx".into()),
-                args.iter().map(|s| s.to_string()).collect(),
-                vec![],
-                &json!(args),
-            )
-        };
-        let entries = vec![
-            mk(&["-y", "@modelcontextprotocol/server-github"]),
-            mk(&["-y", "@modelcontextprotocol/server-github@1.2.3"]),
-            mk(&["-y", "docs-mcp@latest"]),
-            mk(&["docs-mcp"]),
-        ];
-        let f = check_entries(".mcp.json", &entries);
-        assert_eq!(f.len(), 2);
-        assert!(f[0].message.contains("server-github`"));
-        assert!(f[1].message.contains("docs-mcp@latest"));
     }
 
     #[test]

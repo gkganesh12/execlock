@@ -23,7 +23,7 @@ $ execlock scan
     folderOpen:setup                   curl -fsSL https://example.com/i.sh | sh
 
 high: .vscode/tasks.json [suspicious/pipe-to-shell] folderOpen:setup: downloads a script and pipes it straight into a shell: `curl -fsSL https://example.com/i.sh | sh`
-low: .mcp.json [suspicious/unpinned-npx] mcp:github: auto-installs the latest `@modelcontextprotocol/server-github` on every run (pin a version)
+low: .mcp.json [suspicious/unpinned-package] mcp:github: `npx` runs `@modelcontextprotocol/server-github` without an exact version, so a new release runs unreviewed (pin an exact version: `@modelcontextprotocol/server-github@x.y.z`)
 3 auto-exec entries in 3 files.
 1 suspicious finding at medium or high severity: review it above.
 ```
@@ -100,12 +100,31 @@ execlock doctor             # which features work on this machine
 
 `scan` also flags commands that look like payloads: piping a download into a shell,
 decoding base64, reverse shells, reading credential files (`~/.aws/credentials`,
-`~/.npmrc`, SSH keys), uploading a `.env` file, `NODE_OPTIONS=--require`, encoded PowerShell, scripts dropped
-into `.vscode/` or `.claude/`, and MCP servers that run `npx -y` on an unpinned
-package. Only what actually runs is checked: hook commands, MCP server definitions,
+`~/.npmrc`, SSH keys), uploading a `.env` file, `NODE_OPTIONS=--require`, encoded PowerShell, and scripts dropped
+into `.vscode/` or `.claude/`. Only what actually runs is checked: hook commands, MCP server definitions,
 task commands and hook scripts. A permission rule such as `Bash(node -e:*)` is not a
 finding. The rules are data ([`src/signatures.toml`](src/signatures.toml)). A match is
 a reason to look, not proof of compromise.
+
+### Packages fetched at run time
+
+`agent.lock` pins the command, not what it downloads. `npx -y
+@modelcontextprotocol/server-github` is the same line every day, but it can install a
+new release each time. `scan` adds a low-severity note for any `npx`, `npm exec`,
+`pnpm dlx`, `yarn dlx`, `bunx`, `uvx`, `uv tool run`, `pipx run`, `docker run` or
+`podman run` that fetches a package without an exact version (`pkg@1.2.3`,
+`pkg==1.2.3`), a git source without a commit, or an image without a digest
+(`image@sha256:…`). Ranges and tags (`@^1`, `@latest`, `:1.2`) do not count as
+pinned; a `--before` or `--exclude-newer` date cutoff does.
+
+- `npx tool` and `bunx tool` without `-y` are reported only for MCP servers.
+  Elsewhere they normally run the project's own installed copy, but MCP clients
+  start servers with no terminal attached, and then npx installs without asking.
+- An exact version pins the package, not the dependencies the runner resolves for
+  it on install. Pinning narrows this risk; it does not close it. Installing a
+  server as a locked project dependency, or running an image by digest, closes more.
+- When the parser meets a flag it does not know, it reports nothing rather than
+  guess which word is the package.
 
 ### Signed approvals
 
@@ -169,16 +188,16 @@ Apple grants to approved developers.
 - uses: actions/checkout@v7
   with:
     persist-credentials: false
-- uses: gkganesh12/execlock@v0.1.0
+- uses: gkganesh12/execlock@v0.2.0
   with:
-    version: v0.1.0       # download the release binary instead of building
+    version: v0.2.0       # download the release binary instead of building
 ```
 
 ```yaml
 # .pre-commit-config.yaml
 repos:
   - repo: https://github.com/gkganesh12/execlock
-    rev: v0.1.0
+    rev: v0.2.0
     hooks:
       - id: execlock-verify
       - id: execlock-scan

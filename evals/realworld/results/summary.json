@@ -17,18 +17,18 @@
   "entries": 1570,
   "unparseable_files": 2,
   "findings_by_severity": {
-    "low": 102,
+    "low": 171,
     "medium": 1,
     "high": 1
   },
   "findings_by_rule": {
-    "low suspicious/unpinned-npx": 91,
+    "low suspicious/unpinned-package": 160,
     "low suspicious/inline-interpreter": 9,
     "low parse-error": 2,
     "medium suspicious/script-in-config-dir": 1,
     "high suspicious/destructive-delete": 1
   },
   "repositories_with_medium_or_high": 2,
-  "scan_seconds_median": 0.0106,
-  "scan_seconds_max": 0.0517
+  "scan_seconds_median": 0.0056,
+  "scan_seconds_max": 0.5047
 }

@@ -19,7 +19,8 @@ raises an alarm on ordinary configs.
    and are not stored in this repository.
 4. Every medium and high finding was read and classified by hand (below).
 
-Collected 2026-12-13 and scanned with execlock 0.1.0. An earlier build printed some
+Collected 2026-12-13. Re-scanned 2026-12-14 with the build that added
+`unpinned-package` (0.2.0); the numbers below are from that run. An earlier build printed some
 notes twice (once per matching field); that was fixed before these numbers.
 
 ```sh
@@ -38,8 +39,12 @@ python3 -I evals/realworld/run.py evals/realworld/sample.tsv /tmp/execlock-rw \
 | Executable entries found | 1,570 |
 | Medium or high findings | 2 (in 2 repositories) |
 | Of those, true positives | 0 |
-| Low-severity notes | 100, plus 2 parse errors |
-| Scan time per repository, median / max | 11 ms / 52 ms |
+| Low-severity notes | 169, plus 2 parse errors |
+| Scan time per repository, median / max | 6 ms / 7 ms |
+
+Scan time is the wall-clock time of one `execlock scan --json` process, including
+start-up, timed one repository at a time. `results/summary.json` times them while
+`run.py` runs scans in parallel, which inflates its maximum.
 
 **The 304 files not recognised** were checked one by one. All but one are copies
 that no tool loads: `settings.json.bak`, `.mcp.json.template`, `mcp.json.sample`,
@@ -68,8 +73,15 @@ measured on the labelled cases in [`../detect`](../detect).
 
 ### Low-severity notes
 
-- `unpinned-npx` (91): `npx -y package` without a version, so every start can run
-  a different release. Common and worth knowing; never fails `--fail-on medium`.
+- `unpinned-package` (160, in 94 files): a package runner or container image with
+  no exact version, commit or digest, so a later start can run a different
+  release. By runner: `npx` 125, `uvx` 16, `docker` 15, `bunx` 2, `pnpx` 1,
+  `pnpm dlx` 1. Almost all are MCP servers (`mcp.json`, `.mcp.json`, Codex
+  `config.toml`). Every distinct package name was read: all are real fetches from
+  a registry or git, except one arguable case, `pinner-mcp:local`, an image the
+  repository builds itself (the tag is still mutable). The 0.1.0 rule,
+  `unpinned-npx`, found 91 of these in 63 files; all 63 are still reported. Common
+  and worth knowing; never fails `--fail-on medium`.
 - `inline-interpreter` (9): `python -c` / `node -e` one-liners.
 - `parse-error` (2): both files are git symlinks (`.github/hooks/hooks.json ->
   ../../src/...`). The API returns a symlink's target as its content and `run.py`

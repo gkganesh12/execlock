@@ -17,7 +17,7 @@ clients.
 |---|---|
 | `scan` | What runs automatically here: hooks, MCP servers, folder-open tasks, git hooks, and suspicious-pattern findings. |
 | `verify` | Does that match the approved `agent.lock`? Returns `ok`, `drift` (each added, removed or changed entry) or `no_lockfile`. |
-| `check_config` | Given a path and the full content the agent is about to write: is it a file that runs commands automatically, what would run, any suspicious patterns, and would it differ from `agent.lock`. Nothing is written. |
+| `check_config` | Given a path and the full content the agent is about to write: is it a file that runs commands automatically, what would run, any suspicious patterns or packages fetched without an exact version, and would it differ from `agent.lock`. Nothing is written. |
 
 Every tool returns a readable text summary and the same data as
 `structuredContent`. All three are marked `readOnlyHint`.

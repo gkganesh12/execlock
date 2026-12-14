@@ -59,7 +59,7 @@ the machine and commits listed. Wall-clock time, warm filesystem cache.
 Apple M5 (10 cores), macOS, release build of execlock 0.1.0, 2026-12-13. None of
 the three produced a finding. `scan` reads only files whose path matches a surface,
 so time grows with the number of files and folders walked, not with their size. The real-world
-sample above scans a repository with a handful of config files in 11 ms (median).
+sample above scans a repository with a handful of config files in 6 ms (median).
 
 ## Limits, stated plainly
 

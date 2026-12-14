@@ -112,7 +112,7 @@ pub fn parse(kind: ParserKind, path: &str, bytes: &[u8]) -> ParseOutput {
     entries.dedup();
     if !matches!(kind, ParserKind::Instructions | ParserKind::WholeFile) {
         findings.extend(signatures::builtin().check_exec(path, &entries));
-        findings.extend(signatures::check_entries(path, &entries));
+        findings.extend(crate::unpinned::check_entries(path, &entries));
     }
     ParseOutput { entries, findings }
 }

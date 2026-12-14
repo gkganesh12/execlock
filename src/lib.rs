@@ -24,4 +24,5 @@ pub mod scan;
 pub mod signatures;
 pub mod signing;
 pub mod store;
+pub mod unpinned;
 pub mod watch;
