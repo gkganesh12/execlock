@@ -12,7 +12,9 @@ use execlock::registry::Registry;
 use execlock::scan::{ScanResult, scan};
 use execlock::store::Store;
 use execlock::watch::WatchOptions;
-use execlock::{attribution, mcp, notify, protect, sarif, signatures, signing, watch};
+use execlock::{
+    attribution, baseline, fsutil, mcp, notify, protect, sarif, signatures, signing, watch,
+};
 
 /// Pin and guard the files AI coding agents and IDEs execute automatically.
 #[derive(Parser)]
@@ -63,6 +65,15 @@ enum Cmd {
         /// Exit 1 if any finding is at least this severe
         #[arg(long, value_enum)]
         fail_on: Option<Level>,
+        /// Only report findings in files changed since this git ref (e.g. origin/main)
+        #[arg(long, value_name = "REF")]
+        since: Option<String>,
+        /// Hide findings recorded in this baseline file
+        #[arg(long, value_name = "FILE")]
+        baseline: Option<PathBuf>,
+        /// Record every current finding in this baseline file and exit 0
+        #[arg(long, value_name = "FILE", conflicts_with_all = ["baseline", "fail_on"])]
+        write_baseline: Option<PathBuf>,
     },
     /// Approve the current state: write agent.lock and snapshot files for revert
     Lock {
@@ -190,13 +201,48 @@ fn run(cli: Cli) -> Result<ExitCode> {
             target,
             json,
             fail_on,
+            since,
+            baseline,
+            write_baseline,
         } => {
             let ctx = resolve(&target)?;
-            let res = scan(&ctx.root, &reg)?;
+            let mut res = scan(&ctx.root, &reg)?;
+            if let Some(r) = &since {
+                let changed: std::collections::HashSet<String> =
+                    baseline::changed_paths(&ctx.root, r)?.into_iter().collect();
+                res.findings.retain(|f| changed.contains(&f.path));
+            }
+            if let Some(out) = &write_baseline {
+                let b = baseline::Baseline::from_findings(&res.findings);
+                fsutil::atomic_write(out, b.to_json().as_bytes(), false)
+                    .with_context(|| format!("writing {}", out.display()))?;
+                println!(
+                    "Recorded {} in {}",
+                    plural(b.findings.len(), "finding", "findings"),
+                    out.display()
+                );
+                return Ok(ExitCode::SUCCESS);
+            }
+            let mut suppressed = 0;
+            if let Some(path) = &baseline {
+                let text = fs::read_to_string(path)
+                    .with_context(|| format!("reading {}", path.display()))?;
+                let b = baseline::Baseline::parse(&text)
+                    .with_context(|| format!("parsing {}", path.display()))?;
+                let (kept, n) = baseline::filter(std::mem::take(&mut res.findings), &b);
+                res.findings = kept;
+                suppressed = n;
+            }
             if json {
                 println!("{}", serde_json::to_string_pretty(&res)?);
             } else {
                 print_scan(&res);
+                if suppressed > 0 {
+                    println!(
+                        "{} suppressed by baseline.",
+                        plural(suppressed, "finding", "findings")
+                    );
+                }
             }
             let failed = fail_on.is_some_and(|lvl| {
                 let min: Severity = lvl.into();
@@ -534,12 +580,12 @@ fn print_scan(res: &ScanResult) {
     let suspicious = res
         .findings
         .iter()
-        .filter(|f| f.rule.starts_with("suspicious/") && f.severity >= Severity::Medium)
+        .filter(|f| f.severity >= Severity::Medium)
         .count();
     if suspicious > 0 {
         println!(
             "{} at medium or high severity: review {} above.",
-            plural(suspicious, "suspicious finding", "suspicious findings"),
+            plural(suspicious, "finding", "findings"),
             if suspicious == 1 { "it" } else { "them" }
         );
     }
