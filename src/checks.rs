@@ -191,7 +191,7 @@ fn mcp_servers(v: &Value) -> Vec<(String, &Map<String, Value>)> {
 
 static SECRET_KEY: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)(token|secret|password|passwd|api[_-]?key|auth|credentials?|pat)$|^authorization$",
+        r"(?i)(token|secret|password|passwd|api[_-]?key|auth|credentials?|pat|secret[_-]?(?:access[_-]?)?key|access[_-]?key(?:[_-]?id)?|private[_-]?key)$|^authorization$",
     )
     .unwrap()
 });
@@ -199,9 +199,10 @@ static SECRET_KEY: LazyLock<Regex> = LazyLock::new(|| {
 fn is_reference_or_placeholder(val: &str) -> bool {
     let t = val.trim();
     let lower = t.to_ascii_lowercase();
-    let all_caps_name = t
-        .bytes()
-        .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_');
+    // `YOUR_API_KEY_HERE`; an access key id like `AKIA...` has no underscore.
+    let all_caps_name = t.contains('_')
+        && t.bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_');
     // A file path (e.g. GOOGLE_APPLICATION_CREDENTIALS) names a secret file but
     // is not itself a secret.
     let path_like = !t.contains(' ')
@@ -238,12 +239,13 @@ fn is_reference_or_placeholder(val: &str) -> bool {
         .any(|p| lower.contains(p))
 }
 
-fn is_loopback(host: &str) -> bool {
-    host == "localhost"
-        || host == "0.0.0.0"
-        || host.starts_with("127.")
-        || host == "[::1]"
-        || host.ends_with(".localhost")
+/// True for names and addresses that only reach this machine.
+pub(crate) fn is_loopback(host: &str) -> bool {
+    let h = host.trim_start_matches('[').trim_end_matches(']');
+    if let Ok(ip) = h.parse::<std::net::IpAddr>() {
+        return ip.is_loopback() || ip.is_unspecified();
+    }
+    h == "localhost" || h.ends_with(".localhost")
 }
 
 fn server_checks(path: &str, name: &str, s: &Map<String, Value>, out: &mut Vec<Finding>) {
@@ -530,5 +532,35 @@ mod tests {
         );
         assert_eq!(rules(&f), [(REMOTE_INSECURE, Severity::Medium)]);
         assert!(f[0].message.contains("/p:r"));
+    }
+
+    #[test]
+    fn lookalike_loopback_hosts_are_remote() {
+        let f = check_value(
+            ParserKind::McpJson,
+            "m",
+            &json!({"mcpServers": {"r": {"url": "http://127.attacker.example/mcp"}}}),
+        );
+        assert_eq!(rules(&f), [(REMOTE_INSECURE, Severity::Medium)]);
+    }
+
+    #[test]
+    fn cloud_secret_keys_are_checked() {
+        for (k, v) in [
+            (
+                "AWS_SECRET_ACCESS_KEY",
+                "wJalrXUtnFEMIK7MDENGbPxRfiCYzEXAMPLEKEY0",
+            ),
+            ("AWS_ACCESS_KEY_ID", "AKIAIOSFODNN7ABCDEFG"),
+            ("STRIPE_SECRET_KEY", "sk_live_51Hx9q2Lk"),
+        ] {
+            let v = v.replace("EXAMPLE", "R4ND0M");
+            let f = check_value(
+                ParserKind::McpJson,
+                "m",
+                &json!({"mcpServers": {"x": {"command": "c", "env": {k: v}}}}),
+            );
+            assert_eq!(rules(&f), [(LITERAL_SECRET, Severity::Medium)], "{k}");
+        }
     }
 }

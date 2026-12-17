@@ -30,6 +30,15 @@ Service: installed (launchd LaunchAgent)
   never reloads it: malware that edits `agent.lock` gets a warning, not approval.
   Run `execlock guard install` again after you re-lock or add a folder; it
   restarts the service.
+- Because the lock is never reloaded, a branch switch or `git pull` that changes a
+  config shows up as drift until you approve it. With `--revert` it is restored
+  (the new version goes to `.execlock/quarantine/`). After `execlock lock` or
+  `execlock review`, run `execlock guard install` to give the guard the new lock;
+  both commands remind you when the folder is guarded. `guard add --discover`
+  lists every folder with an `agent.lock`, including clones of other people's
+  projects, so check `guard list` before you install with `--revert`.
+- The service runs `execlock` through the path Homebrew keeps current
+  (`/opt/homebrew/bin/execlock`), so `brew upgrade` does not break it.
 - One filesystem watcher serves all folders. Each change is checked against the
   folder that contains it (the innermost one, if folders are nested).
 - Every alert goes to stderr (the log), the folder's `.execlock/events.jsonl`, and a

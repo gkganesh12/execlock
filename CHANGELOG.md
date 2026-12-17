@@ -34,6 +34,11 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
+- MCP server `env` values that choose where packages come from
+  (`npm_config_*`, `UV_*`, `PIP_*`, `GIT_*`, `NODE_PATH`, `HOME`, ...) and every
+  `${VAR}` reference are now hashed, so changing them is drift. Literal secret
+  values are still masked. Existing locks show drift once for such servers.
+- Restores check that the stored approved copy still matches its hash.
 - A config file that is a symlink to a path outside the scanned folder is no longer
   read; only the link target is pinned.
 - `scan`'s summary counts every medium or high finding, not only `suspicious/*`.

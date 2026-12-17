@@ -17,18 +17,22 @@
   "entries": 1570,
   "unparseable_files": 2,
   "findings_by_severity": {
-    "low": 171,
-    "medium": 1,
+    "low": 175,
+    "medium": 14,
     "high": 1
   },
   "findings_by_rule": {
     "low suspicious/unpinned-package": 160,
     "low suspicious/inline-interpreter": 9,
+    "medium config/broad-permission": 8,
+    "low config/mcp-project-autostart": 4,
+    "medium config/mcp-literal-secret": 4,
     "low parse-error": 2,
     "medium suspicious/script-in-config-dir": 1,
-    "high suspicious/destructive-delete": 1
+    "high suspicious/destructive-delete": 1,
+    "medium config/mcp-remote-insecure": 1
   },
-  "repositories_with_medium_or_high": 2,
-  "scan_seconds_median": 0.0056,
-  "scan_seconds_max": 0.5047
+  "repositories_with_medium_or_high": 12,
+  "scan_seconds_median": 0.0063,
+  "scan_seconds_max": 0.4091
 }

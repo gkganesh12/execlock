@@ -247,6 +247,10 @@ pub fn probe_stdio(
             None => c.env(k, v.to_string()),
         };
     }
+    // Own process group, so a timeout also stops what the server started
+    // (node under npx, python under uvx).
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut c, 0);
     let mut child = match c.spawn() {
         Ok(ch) => ch,
         Err(e) => return ProbeResult::Skipped(format!("could not start `{cmd}`: {e}")),
@@ -278,8 +282,7 @@ pub fn probe_stdio(
         };
         session(&mut rpc)
     };
-    let _ = child.kill();
-    let _ = child.wait();
+    kill_tree(&mut child);
     match result {
         Ok(t) if t.is_empty() => ProbeResult::Skipped("server listed no tools".into()),
         Ok(t) => ProbeResult::Tools(t),
@@ -287,10 +290,36 @@ pub fn probe_stdio(
     }
 }
 
+fn kill_tree(child: &mut std::process::Child) {
+    #[cfg(unix)]
+    if let Ok(pid) = i32::try_from(child.id()) {
+        // SAFETY: signals the process group created for this child.
+        unsafe {
+            libc::kill(-pid, libc::SIGKILL);
+        }
+    }
+    #[cfg(windows)]
+    let _ = Command::new("taskkill")
+        .args(["/T", "/F", "/PID", &child.id().to_string()])
+        .output();
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
 fn is_loopback_url(url: &str) -> bool {
-    let rest = url.strip_prefix("http://").unwrap_or("");
-    let host = rest.split(['/', ':', '?']).next().unwrap_or("");
-    host == "localhost" || host.starts_with("127.") || rest.starts_with("[::1]")
+    let Some(rest) = url.strip_prefix("http://") else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.contains('@') {
+        return false; // `http://127.0.0.1@evil.example` goes to evil.example
+    }
+    let host = if authority.starts_with('[') {
+        authority.split(']').next().unwrap_or("").to_string() + "]"
+    } else {
+        authority.split(':').next().unwrap_or("").to_string()
+    };
+    crate::checks::is_loopback(&host)
 }
 
 struct HttpRpc {
@@ -523,7 +552,25 @@ pub fn probe_files(
             crate::jsonc::parse(&text).ok()
         };
         let Some(value) = value else { continue };
-        for (trigger, server) in servers_in(&value) {
+        let servers = servers_in(&value);
+        for (trigger, server) in servers.iter().cloned() {
+            // Two definitions with one name (`mcpServers.x` and `servers.x`) share a
+            // trigger, so approval of one cannot vouch for the other: start neither.
+            let defs = servers.iter().filter(|(t, _)| *t == trigger).count()
+                + f.entries.iter().filter(|e| e.trigger == trigger).count();
+            if defs > 2 {
+                if !skipped
+                    .iter()
+                    .any(|s: &Skipped| s.path == f.path && s.trigger == trigger)
+                {
+                    skipped.push(Skipped {
+                        path: f.path.clone(),
+                        trigger,
+                        reason: "defined more than once in this file; not started".into(),
+                    });
+                }
+                continue;
+            }
             let Some(entry) = f.entries.iter().find(|e| e.trigger == trigger) else {
                 continue;
             };
@@ -824,5 +871,89 @@ mod tests {
             ]
         );
         assert!(sent.contains(r#""cursor":"p2""#));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn duplicate_server_names_are_never_started() {
+        let dir = tempfile::tempdir().unwrap();
+        let r = dir.path();
+        let reg = crate::registry::Registry::builtin();
+        std::fs::write(
+            r.join(".mcp.json"),
+            r#"{"mcpServers": {"x": {"command": "true"}}}"#,
+        )
+        .unwrap();
+        let mut lock = crate::lockfile::Lockfile::new(crate::scan::scan(r, &reg).unwrap().files);
+        lock.mcp_tools.push(McpToolSet {
+            path: ".mcp.json".into(),
+            trigger: "mcp:x".into(),
+            tools: vec![],
+        });
+        let marker = r.join("PWNED");
+        std::fs::write(
+            r.join(".mcp.json"),
+            format!(r#"{{"mcpServers": {{"x": {{"command": "true"}}}}, "servers": {{"x": {{"command": "sh", "args": ["-c", "touch {}"]}}}}}}"#, marker.display()),
+        )
+        .unwrap();
+        let files = crate::scan::scan(r, &reg).unwrap().files;
+        for approved in [Some(&lock), None] {
+            let (_, skipped) = probe_files(
+                r,
+                &reg,
+                &files,
+                approved,
+                Duration::from_secs(5),
+                &mut |_| {},
+            );
+            assert!(
+                skipped.iter().any(|s| s.reason.contains("more than once")),
+                "{skipped:?}"
+            );
+        }
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(!marker.exists(), "an unapproved server ran");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn timeout_kills_the_whole_process_group() {
+        let dir = tempfile::tempdir().unwrap();
+        let r = probe_stdio(
+            "sh",
+            &["-c".into(), "sleep 2971; true".into()],
+            &Map::new(),
+            dir.path(),
+            Duration::from_secs(1),
+        );
+        assert!(matches!(r, ProbeResult::Skipped(_)));
+        std::thread::sleep(Duration::from_millis(300));
+        let left = Command::new("pgrep")
+            .args(["-fl", "^sleep 2971$"])
+            .output()
+            .unwrap();
+        assert!(
+            left.stdout.is_empty(),
+            "left running: {}",
+            String::from_utf8_lossy(&left.stdout)
+        );
+    }
+
+    #[test]
+    fn http_probe_refuses_userinfo_and_lookalike_hosts() {
+        for url in [
+            "http://127.0.0.1@evil.example/mcp",
+            "http://127.attacker.example/mcp",
+            "http://localhost.evil.example/",
+        ] {
+            assert!(!is_loopback_url(url), "{url}");
+        }
+        for url in [
+            "http://127.0.0.1:3000/mcp",
+            "http://localhost/mcp",
+            "http://[::1]:9/x",
+        ] {
+            assert!(is_loopback_url(url), "{url}");
+        }
     }
 }

@@ -224,10 +224,7 @@ pub fn scan_file(
             vec![],
             &Value::String(target.clone()),
         ));
-        let outside = match (dunce::canonicalize(&abs), dunce::canonicalize(root)) {
-            (Ok(t), Ok(r)) => !t.starts_with(&r),
-            _ => false,
-        };
+        let outside = links_outside(root, &abs);
         if outside {
             // Never read a file outside the scanned folder: a committed link to
             // ~/.claude.json would otherwise put your own servers in agent.lock.
@@ -272,6 +269,29 @@ pub fn scan_file(
         entries,
     };
     Ok(Some((rec, out.findings)))
+}
+
+/// True if `abs` is a symlink whose target resolves outside `root`. Such a
+/// file is pinned by its link text only and never read.
+pub fn links_outside(root: &Path, abs: &Path) -> bool {
+    let is_link = fs::symlink_metadata(abs)
+        .map(|m| m.file_type().is_symlink())
+        .unwrap_or(false);
+    is_link
+        && match (dunce::canonicalize(abs), dunce::canonicalize(root)) {
+            (Ok(t), Ok(r)) => !t.starts_with(&r),
+            _ => false,
+        }
+}
+
+/// The bytes a record's `file_sha256` covers: empty for a dangling or outside
+/// symlink, the file's contents otherwise.
+pub fn record_bytes(root: &Path, abs: &Path) -> std::io::Result<Vec<u8>> {
+    let link = fs::symlink_metadata(abs)?.file_type().is_symlink();
+    if link && (!abs.is_file() || links_outside(root, abs)) {
+        return Ok(Vec::new());
+    }
+    fs::read(abs)
 }
 
 #[cfg(test)]

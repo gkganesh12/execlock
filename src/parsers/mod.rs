@@ -41,9 +41,44 @@ const DANGEROUS_ENV: &[&str] = &[
     "JAVA_TOOL_OPTIONS",
 ];
 
+/// Prefixes of tool settings that choose where code comes from (package registry,
+/// index, git transport). Values are hashed unless the name looks like a secret.
+const DANGEROUS_PREFIXES: &[&str] = &[
+    "DYLD_",
+    "NPM_CONFIG_",
+    "YARN_",
+    "PNPM_",
+    "BUN_CONFIG_",
+    "UV_",
+    "PIP_",
+    "GIT_",
+];
+const DANGEROUS_EXTRA: &[&str] = &[
+    "NODE_PATH",
+    "PYTHONHOME",
+    "PYTHONUSERBASE",
+    "HOME",
+    "PERL5LIB",
+    "RUBYLIB",
+    "CLASSPATH",
+];
+
 pub(crate) fn is_dangerous_env(name: &str) -> bool {
     let up = name.to_ascii_uppercase();
-    DANGEROUS_ENV.contains(&up.as_str()) || up.starts_with("DYLD_")
+    let secret_like = [
+        "TOKEN",
+        "SECRET",
+        "PASSWORD",
+        "PASSWD",
+        "AUTH",
+        "KEY",
+        "CREDENTIAL",
+    ]
+    .iter()
+    .any(|w| up.contains(w));
+    DANGEROUS_ENV.contains(&up.as_str())
+        || DANGEROUS_EXTRA.contains(&up.as_str())
+        || (!secret_like && DANGEROUS_PREFIXES.iter().any(|p| up.starts_with(p)))
 }
 
 pub(crate) fn as_string(v: &Value) -> Option<String> {

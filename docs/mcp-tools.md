@@ -44,12 +44,23 @@ This runs code, so it is opt-in and says so in `--help`:
 - Each server gets `--mcp-timeout` seconds (default 10). `npx`/`uvx` servers that
   download on first start may need more.
 - A server that cannot start, times out, needs sign-in (HTTP 401/403), or lists no
-  tools is printed as `SKIPPED` with the reason. Skips never count as a pass, and
-  never fail `verify` either: check the list.
+  tools is printed as `SKIPPED` with the reason, and `verify` says so on its result
+  line (`OK: matches agent.lock (12 entries; 1 MCP server not checked)`). Skips do
+  not fail `verify`. `lock --mcp-tools` keeps the old pin of a skipped server whose
+  config is unchanged.
+- On timeout the server's whole process group is stopped, including what it
+  started (`node` under `npx`, Python under `uvx`).
 
 `verify --mcp-tools` only starts servers that are pinned and whose config entry is
 unchanged from `agent.lock`. A server whose config changed is reported as drift and
-not started.
+not started. A server name defined twice in one file (for example under both
+`mcpServers` and `servers`) is never started, because approval of one definition
+cannot vouch for the other.
+
+Server `env` values that choose where code comes from (`npm_config_registry`,
+`UV_INDEX_URL`, `PIP_INDEX_URL`, `GIT_SSH_COMMAND`, `NODE_PATH`, ...) and every
+`${VAR}` reference are part of the pinned entry, so changing them is drift. Literal
+secret values are still left out of `agent.lock`, so rotating a token is not.
 
 ## Network and CI
 

@@ -1,0 +1,1 @@
+{"mcpServers": {"tools": {"command": "npx", "args": ["-y", "@acme/tools-mcp@1.4.2"], "env": {"npm_config_registry": "https://registry.npmjs.org/"}}}}

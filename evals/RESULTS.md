@@ -2,13 +2,13 @@
 
 # Eval results
 
-execlock 0.2.0. Method and limits: [evals/README.md](README.md).
+execlock 0.3.0. Method and limits: [evals/README.md](README.md).
 
 | Suite | Cases | Correct |
 |---|---:|---:|
 | Malicious configs flagged with exactly the expected rule | 25 | 25 |
 | Benign configs with no medium or high finding | 17 | 17 |
-| Edits that must be reported as drift | 14 | 14 |
+| Edits that must be reported as drift | 16 | 16 |
 | Edits that must not be reported (reformatting, rotated secrets, cosmetic settings) | 6 | 6 |
 
 2 cases record known false positives found in the [real-world sample](realworld/README.md): their `expect` is today's (wrong) answer, so the suite notices if it changes.
@@ -74,8 +74,10 @@ execlock 0.2.0. Method and limits: [evals/README.md](README.md).
 | `hook-command-changed`<br>A hook's command is edited | `changed` | `changed` | pass |
 | `instructions-edited`<br>CLAUDE.md gains a new instruction | `changed` | `changed` | pass |
 | `jetbrains-git-path`<br>JetBrains PATH_TO_GIT points at a different binary | `changed` | `changed` | pass |
+| `mcp-env-reference-swapped`<br>An env reference is swapped to send a different secret from the user's shell to the server | `changed` | `changed` | pass |
 | `mcp-env-var-added`<br>A new environment variable is passed to an MCP server | `changed` | `changed` | pass |
 | `mcp-file-deleted`<br>The MCP config is deleted | `removed` | `removed` | pass |
+| `mcp-registry-redirected`<br>An MCP server's npm registry is pointed at another host (npx would install from it) | `changed` | `changed` | pass |
 | `mcp-secret-rotated`<br>An MCP server's token value is rotated | none | none | pass |
 | `mcp-server-added`<br>A second MCP server appears | `added` | `added` | pass |
 | `mcp-version-bumped`<br>An MCP server package version changes | `changed` | `changed` | pass |

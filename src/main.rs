@@ -251,7 +251,7 @@ fn write_lock(ctx: &Ctx, reg: &Registry, mcp_timeout: Option<Duration>) -> Resul
     let res = scan(&ctx.root, reg)?;
     let store = Store::open(&ctx.root)?;
     for f in &res.files {
-        if let Ok(bytes) = fs::read(ctx.root.join(&f.path)) {
+        if let Ok(bytes) = execlock::scan::record_bytes(&ctx.root, &ctx.root.join(&f.path)) {
             store.put(&bytes)?;
         }
     }
@@ -271,6 +271,26 @@ fn write_lock(ctx: &Ctx, reg: &Registry, mcp_timeout: Option<Duration>) -> Resul
                 plural(sets.iter().map(|s| s.tools.len()).sum(), "tool", "tools"),
                 plural(sets.len(), "MCP server", "MCP servers")
             );
+            let mut sets = sets;
+            // A server that could not be reached this time keeps its old pin, as
+            // long as its config is unchanged: a timeout must not erase a pin.
+            if let Ok(old) = Lockfile::read(&ctx.lock_path) {
+                let kept: Vec<_> = mcp_pin::carry_forward(&old, &lock.files)
+                    .into_iter()
+                    .filter(|t| {
+                        skipped
+                            .iter()
+                            .any(|s| s.path == t.path && s.trigger == t.trigger)
+                    })
+                    .collect();
+                if !kept.is_empty() {
+                    println!(
+                        "Kept the previous pins for {} that could not be checked.",
+                        plural(kept.len(), "MCP server", "MCP servers")
+                    );
+                    sets.extend(kept);
+                }
+            }
             lock.mcp_tools = sets;
         }
         None => {
@@ -293,7 +313,25 @@ fn write_lock(ctx: &Ctx, reg: &Registry, mcp_timeout: Option<Duration>) -> Resul
         plural(files, "file", "files"),
         ctx.lock_path.display()
     );
+    guard_hint(&ctx.root);
     Ok(())
+}
+
+/// A running guard loaded the old agent.lock and never reloads it (so malware
+/// cannot approve itself). Tell the user how to hand it the new one.
+fn guard_hint(root: &Path) {
+    let Ok(cfg_path) = guard::config_path() else {
+        return;
+    };
+    let Ok(cfg) = guard::GuardConfig::load(&cfg_path) else {
+        return;
+    };
+    let here = dunce::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    if cfg.repos.contains(&here) {
+        println!(
+            "This folder is guarded: run `execlock guard install` to restart the guard with the new agent.lock."
+        );
+    }
 }
 
 fn guard_cmd(cmd: GuardCmd, reg: &Registry) -> Result<ExitCode> {
@@ -393,7 +431,7 @@ fn guard_cmd(cmd: GuardCmd, reg: &Registry) -> Result<ExitCode> {
             cfg.revert = revert;
             cfg.save(&cfg_path)?;
             let home = home_dir().context("cannot find your home directory")?;
-            let exe = dunce::canonicalize(std::env::current_exe()?)?;
+            let exe = guard::service::stable_exe(&std::env::current_exe()?);
             let path = guard::service::install(kind, &exe, &home)?;
             println!(
                 "Installed {} at {} (revert {}). It starts at login and is running now.",
@@ -410,8 +448,9 @@ fn guard_cmd(cmd: GuardCmd, reg: &Registry) -> Result<ExitCode> {
         }
         GuardCmd::Run => {
             if cfg.repos.is_empty() {
+                // Exit cleanly: a service manager restarts only failures.
                 eprintln!("execlock: no folders are guarded; run `execlock guard add <path>`");
-                return Ok(ExitCode::from(2));
+                return Ok(ExitCode::SUCCESS);
             }
             let (roots, warnings) = guard::load_roots(&cfg);
             for w in warnings {
@@ -659,6 +698,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                         sig.display()
                     );
                 }
+                guard_hint(&ctx.root);
             }
             println!(
                 "Approved {}, restored {}, quarantined {}, skipped {}, left for hand edits {}, not changed {}.",
@@ -697,6 +737,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             }
             let res = scan(&ctx.root, &reg)?;
             let mut drifts = diff(&lock, &res.files);
+            let mut unchecked = 0;
             if mcp_tools {
                 if lock.mcp_tools.is_empty() {
                     println!(
@@ -712,7 +753,20 @@ fn run(cli: Cli) -> Result<ExitCode> {
                         &mut |s| eprintln!("execlock: starting MCP server {s}"),
                     );
                     print_skipped(&skipped);
-                    drifts.extend(mcp_pin::diff_tools(&lock.mcp_tools, &sets));
+                    unchecked = skipped.len();
+                    // A pinned server that was skipped is not compared: keep its
+                    // pin out of the diff so it is not reported as removed tools.
+                    let compared: Vec<_> = lock
+                        .mcp_tools
+                        .iter()
+                        .filter(|t| {
+                            !skipped
+                                .iter()
+                                .any(|s| s.path == t.path && s.trigger == t.trigger)
+                        })
+                        .cloned()
+                        .collect();
+                    drifts.extend(mcp_pin::diff_tools(&compared, &sets));
                 }
             }
             if let Some(path) = sarif_out {
@@ -723,13 +777,24 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 .with_context(|| format!("writing {}", path.display()))?;
             }
             print_findings(&res.findings);
+            let not_checked = if unchecked > 0 {
+                format!(
+                    "; {} not checked",
+                    plural(unchecked, "MCP server", "MCP servers")
+                )
+            } else {
+                String::new()
+            };
             if drifts.is_empty() {
                 println!(
-                    "OK: matches {} ({})",
+                    "OK: matches {} ({}{not_checked})",
                     display_rel(&ctx.root, &ctx.lock_path),
                     plural(lock.entry_count(), "entry", "entries")
                 );
                 return Ok(ExitCode::SUCCESS);
+            }
+            if unchecked > 0 {
+                println!("{}", not_checked.trim_start_matches("; "));
             }
             for d in &drifts {
                 println!(

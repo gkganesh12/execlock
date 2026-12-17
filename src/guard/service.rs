@@ -85,7 +85,10 @@ pub fn render(kind: ServiceKind, exe: &Path, home: &Path) -> String {
   <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>
-  <true/>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+  </dict>
   <key>ProcessType</key>
   <string>Background</string>
   <key>StandardOutPath</key>
@@ -101,7 +104,11 @@ pub fn render(kind: ServiceKind, exe: &Path, home: &Path) -> String {
         }
         ServiceKind::SystemdUser => format!(
             "[Unit]\nDescription=execlock guard: alert on unapproved AI agent auto-exec changes\n\n[Service]\nExecStart=\"{}\" guard run\nRestart=on-failure\nRestartSec=5\n\n[Install]\nWantedBy=default.target\n",
-            exe_s.replace('\\', "\\\\").replace('"', "\\\"")
+            exe_s
+                .replace('\\', "\\\\")
+                .replace('"', "\\\"")
+                .replace('%', "%%")
+                .replace('$', "$$")
         ),
         ServiceKind::TaskScheduler => format!(
             r#"<?xml version="1.0" encoding="UTF-16"?>
@@ -236,6 +243,17 @@ pub fn is_installed(kind: ServiceKind, home: &Path) -> bool {
     file_path(kind, home).exists()
 }
 
+/// The path a service should run. A Homebrew keg path
+/// (`<prefix>/Cellar/execlock/<version>/bin/execlock`) disappears on upgrade, so
+/// the service runs `<prefix>/bin/execlock`, the link Homebrew keeps current.
+pub fn stable_exe(exe: &Path) -> PathBuf {
+    let s = exe.to_string_lossy();
+    if let Some(i) = s.find("/Cellar/execlock/") {
+        return PathBuf::from(format!("{}/bin/execlock", &s[..i]));
+    }
+    exe.to_path_buf()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -277,5 +295,35 @@ mod tests {
         assert!(t.contains(r"<Command>C:\Users\u\bin\execlock.exe</Command>"));
         assert!(t.contains("<Arguments>guard run</Arguments>"));
         assert!(t.contains("LeastPrivilege"));
+    }
+
+    #[test]
+    fn service_uses_the_stable_homebrew_link() {
+        let p = stable_exe(Path::new(
+            "/opt/homebrew/Cellar/execlock/0.3.0/bin/execlock",
+        ));
+        assert_eq!(p, Path::new("/opt/homebrew/bin/execlock"));
+        let p = stable_exe(Path::new("/home/me/.cargo/bin/execlock"));
+        assert_eq!(p, Path::new("/home/me/.cargo/bin/execlock"));
+    }
+
+    #[test]
+    fn launchd_does_not_respawn_a_clean_exit() {
+        let t = render(
+            ServiceKind::LaunchAgent,
+            Path::new("/x/execlock"),
+            Path::new("/h"),
+        );
+        assert!(t.contains("<key>SuccessfulExit</key>\n    <false/>"), "{t}");
+    }
+
+    #[test]
+    fn systemd_escapes_percent_and_dollar() {
+        let t = render(
+            ServiceKind::SystemdUser,
+            Path::new("/x/100%/$HOME/execlock"),
+            Path::new("/h"),
+        );
+        assert!(t.contains("/x/100%%/$$HOME/execlock"), "{t}");
     }
 }

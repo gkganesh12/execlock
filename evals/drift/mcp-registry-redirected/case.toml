@@ -1,0 +1,2 @@
+description = "An MCP server's npm registry is pointed at another host (npx would install from it)"
+expect = ["changed"]

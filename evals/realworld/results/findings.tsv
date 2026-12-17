@@ -1,6 +1,23 @@
 repo	path	severity	rule	message
 navikt/sif-brukerdialog	.github/hooks/copilot-hooks.json	high	suspicious/destructive-delete	hooks.preToolUse: recursively deletes the home or root directory: `rm -rf /'; then echo '{"permissionDecision":"deny","permissionDecisionReason":"Blocked destructive command by repository`
+KeepSoftwareSimple/compass-calendar	.claude/settings.json	medium	config/broad-permission	permissions.defaultMode is bypassPermissions: every tool call runs without asking
+KeepSoftwareSimple/compass-calendar	.claude/settings.json	medium	config/broad-permission	permissions.allow has `Bash`: any shell command runs without asking
+XGrowthLab/xhub	.claude/settings.local.json	medium	config/broad-permission	permissions.defaultMode is bypassPermissions: every tool call runs without asking
+XGrowthLab/xhub	.claude/settings.local.json	medium	config/broad-permission	permissions.allow has `Bash(*)`: any shell command runs without asking
+dlupiak/claude-session-dashboard	.claude/settings.json	medium	config/broad-permission	permissions.allow has `Bash(*)`: any shell command runs without asking
+itai-gendler/pdd-kit	.codex/config.toml	medium	config/broad-permission	approval_policy = "never" with sandbox_mode = "danger-full-access": commands run unsandboxed without asking
+manhds82/claude-code-anyllm	.claude/settings.json	medium	config/broad-permission	permissions.allow has `Bash`: any shell command runs without asking
+zhuangpengLI/AgenticCPS	.codex/config.toml	medium	config/broad-permission	approval_policy = "never" with sandbox_mode = "danger-full-access": commands run unsandboxed without asking
+dutradotdev/mcp-portal-transparencia	.cursor/mcp.json	medium	config/mcp-literal-secret	mcp:portal-transparencia: env.PORTAL_API_KEY holds a literal secret; reference an environment variable instead
+snyk-labs/mcp-server-npm-goof	.gemini/settings.json	medium	config/mcp-literal-secret	mcp:GitHub: headers.Authorization holds a literal secret; reference an environment variable instead
+snyk-labs/mcp-server-npm-goof	.gemini/settings.json	medium	config/mcp-literal-secret	mcp:npm-and-node-tools: env.API_KEY holds a literal secret; reference an environment variable instead
+wiki3-ai/agent-client-kernel	.codex/config.toml	medium	config/mcp-literal-secret	mcp:jupyter: env.MCP_TOKEN holds a literal secret; reference an environment variable instead
+project-oak/oak	.gemini/settings.json	medium	config/mcp-remote-insecure	mcp:demo: remote server over plain HTTP (34.182.105.144); tool calls and tokens travel unencrypted
 awizemann/harness	.gemini/settings.json	medium	suspicious/script-in-config-dir	hooks.SessionStart: runs a script dropped straight into an agent or IDE config folder, where worms hide payloads (hook scripts normally live in a hooks/ subfolder): `bash .claude/memophant-memory-hook.sh'`
+AratKruglik/claude-laravel	.claude/settings.json	low	config/mcp-project-autostart	enabledMcpjsonServers pre-approves project servers: servers in .mcp.json start without a prompt
+akiojin/unity-mcp-server	.claude/settings.json	low	config/mcp-project-autostart	enableAllProjectMcpServers is true: servers in .mcp.json start without a prompt
+morapelker/hive	.claude/settings.local.json	low	config/mcp-project-autostart	enabledMcpjsonServers pre-approves project servers: servers in .mcp.json start without a prompt
+tomphill/liftingdiarycourse	.claude/settings.local.json	low	config/mcp-project-autostart	enableAllProjectMcpServers is true: servers in .mcp.json start without a prompt
 IstiN/yoloit	.github/hooks/hooks.json	low	parse-error	could not parse (expected value at line 1 column 1); pinned as a whole file
 rjmurillo/ai-agents	.github/hooks/hooks.json	low	parse-error	could not parse (expected value at line 1 column 1); pinned as a whole file
 atiilla/whiterabbit-mcp	.vscode/mcp.json	low	suspicious/inline-interpreter	mcp:WhiteRabbitMCP: runs inline code through an interpreter (node -e, python -c, perl -e): `node -e require('child_process').execSync('docker rm -f whiterabbitmcp || true'); require('child_process').spawn('docker`

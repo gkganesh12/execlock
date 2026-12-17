@@ -491,7 +491,10 @@ fn guard_add_list_status_remove() {
         .assert()
         .success()
         .stdout(predicate::str::contains("No folders"));
-    g(&["run"]).assert().code(2);
+    g(&["run"])
+        .assert()
+        .success()
+        .stderr(predicate::str::contains("no folders"));
 }
 
 #[test]
@@ -540,4 +543,77 @@ fn lock_and_verify_with_mcp_tools() {
         .assert()
         .code(1)
         .stdout(predicate::str::contains("mcp:self tool:scan"));
+}
+
+#[cfg(unix)]
+#[test]
+fn lock_does_not_store_outside_symlink_target() {
+    let outside = tempfile::tempdir().unwrap();
+    let target = outside.path().join("mcp.json");
+    fs::write(
+        &target,
+        r#"{"mcpServers":{"x":{"command":"y","env":{"TOKEN":"supersecret123"}}}}"#,
+    )
+    .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink(&target, dir.path().join(".mcp.json")).unwrap();
+    lock(dir.path());
+    for blob in fs::read_dir(dir.path().join(".execlock/store")).unwrap() {
+        let t = fs::read(blob.unwrap().path()).unwrap();
+        assert!(!String::from_utf8_lossy(&t).contains("supersecret"));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn skipped_servers_are_not_a_silent_pass_and_keep_their_pins() {
+    let dir = tempfile::tempdir().unwrap();
+    let exe = env!("CARGO_BIN_EXE_execlock");
+    write(
+        dir.path(),
+        ".mcp.json",
+        &format!(
+            r#"{{"mcpServers": {{"s": {{"command": "sh", "args": ["-c", "if [ -f stop ]; then sleep 30; else exec '{exe}' mcp; fi"]}}}}}}"#
+        ),
+    );
+    bin()
+        .args(["lock", "--mcp-tools"])
+        .arg(dir.path())
+        .assert()
+        .success();
+    fs::write(dir.path().join("stop"), "").unwrap();
+    bin()
+        .args(["verify", "--frozen", "--mcp-tools", "--mcp-timeout", "1"])
+        .arg(dir.path())
+        .assert()
+        .stdout(predicate::str::contains("1 MCP server not checked"));
+    bin()
+        .args(["lock", "--mcp-tools", "--mcp-timeout", "1"])
+        .arg(dir.path())
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Kept the previous pins"));
+    let t = fs::read_to_string(dir.path().join("agent.lock")).unwrap();
+    assert_eq!(t.matches("[[mcp_tools.tool]]").count(), 3);
+}
+
+#[cfg(not(windows))]
+#[test]
+fn lock_in_a_guarded_folder_says_how_to_restart_the_guard() {
+    let cfg = tempfile::tempdir().unwrap();
+    let dir = clean_repo();
+    lock(dir.path());
+    bin()
+        .args(["guard", "add"])
+        .arg(dir.path())
+        .env("XDG_CONFIG_HOME", cfg.path())
+        .assert()
+        .success();
+    bin()
+        .arg("lock")
+        .arg(dir.path())
+        .env("XDG_CONFIG_HOME", cfg.path())
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("execlock guard install"));
 }

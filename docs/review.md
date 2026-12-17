@@ -38,7 +38,8 @@ decide. Every decision is appended to the hash-chained log in
 
 Restoring needs the bytes you approved. `review` looks for them:
 
-1. in `.execlock/store/` on this machine (written by `lock`, `review` and `watch`);
+1. in `.execlock/store/` on this machine (written by `lock`, `review` and `watch`),
+   only if the stored copy still hashes to the value in `agent.lock`;
 2. otherwise in git: the file as it was in the last commit that changed
    `agent.lock`. That copy is used only if its SHA-256 equals the `file_sha256`
    recorded in `agent.lock`, so a commit that slipped a hook into the file

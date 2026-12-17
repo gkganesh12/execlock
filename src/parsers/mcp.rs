@@ -93,7 +93,12 @@ pub(crate) fn mask_values(v: Option<&Value>) -> (Vec<String>, Value) {
     };
     let mut masked = Map::new();
     for (k, val) in obj {
-        let kept = if is_dangerous_env(k) {
+        // A reference (`${VAR}`) is not a secret but says which secret is sent,
+        // so it is hashed too; only literal values are masked.
+        let is_ref = val.as_str().is_some_and(|s| {
+            s.contains("${") || s.trim_start().starts_with('$') || s.contains("{env:")
+        });
+        let kept = if is_dangerous_env(k) || is_ref {
             val.clone()
         } else {
             Value::String("<set>".into())
@@ -141,5 +146,34 @@ mod tests {
         let e = codex_entries(&serde_json::to_value(v).unwrap());
         let t: Vec<_> = e.iter().map(|x| x.trigger.as_str()).collect();
         assert_eq!(t, vec!["mcp:docs", "notify"]);
+    }
+
+    #[test]
+    fn registry_env_and_references_are_hashed() {
+        let e = |env: serde_json::Value| {
+            json_entries(&json!({"mcpServers": {"x": {"command": "npx", "args": ["-y", "p@1.0.0"], "env": env}}}))[0].sha256.clone()
+        };
+        assert_ne!(
+            e(json!({"npm_config_registry": "https://registry.npmjs.org"})),
+            e(json!({"npm_config_registry": "https://evil.example"}))
+        );
+        assert_ne!(
+            e(json!({"UV_INDEX_URL": "a"})),
+            e(json!({"UV_INDEX_URL": "b"}))
+        );
+        assert_ne!(
+            e(json!({"GIT_SSH_COMMAND": "ssh"})),
+            e(json!({"GIT_SSH_COMMAND": "sh x"}))
+        );
+        // A reference names what is sent: changing it is drift.
+        assert_ne!(
+            e(json!({"API_KEY": "${API_KEY}"})),
+            e(json!({"API_KEY": "${AWS_SECRET_ACCESS_KEY}"}))
+        );
+        // A literal secret is still masked: rotating it is not drift.
+        assert_eq!(
+            e(json!({"API_KEY": "one-secret-value"})),
+            e(json!({"API_KEY": "two-secret-value"}))
+        );
     }
 }

@@ -179,14 +179,8 @@ pub fn apply_file(
                 let abs = root.join(&pf.path);
                 // Store the exact bytes the record describes; refuse if the file
                 // changed while the user was deciding.
-                let bytes = if fs::symlink_metadata(&abs)
-                    .map(|m| m.file_type().is_symlink() && !abs.is_file())
-                    .unwrap_or(false)
-                {
-                    Vec::new()
-                } else {
-                    fs::read(&abs).with_context(|| format!("reading {}", pf.path))?
-                };
+                let bytes = crate::scan::record_bytes(root, &abs)
+                    .with_context(|| format!("reading {}", pf.path))?;
                 if sha256_hex(&bytes) != cur.file_sha256 {
                     return Ok(Outcome::RejectRefused(format!(
                         "{} changed during review; run `execlock review` again",
@@ -656,5 +650,32 @@ mod tests {
         .unwrap();
         assert_eq!(s.skipped, 1);
         assert_eq!(repo.lock, before);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn approving_a_repointed_outside_symlink_works_without_reading_it() {
+        let outside = tempfile::tempdir().unwrap();
+        let (a, b) = (outside.path().join("a.json"), outside.path().join("b.json"));
+        fs::write(&a, r#"{"mcpServers":{}}"#).unwrap();
+        fs::write(
+            &b,
+            r#"{"mcpServers":{"x":{"command":"y","env":{"TOKEN":"supersecret123"}}}}"#,
+        )
+        .unwrap();
+        let mut repo = locked_repo();
+        let link = repo.root().join(".cursor/mcp.json");
+        fs::create_dir_all(link.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&a, &link).unwrap();
+        let p = repo.pending();
+        assert_eq!(repo.apply(&p[0], &[Decision::Approve]), Outcome::Approved);
+        fs::remove_file(&link).unwrap();
+        std::os::unix::fs::symlink(&b, &link).unwrap();
+        let p = repo.pending();
+        assert_eq!(repo.apply(&p[0], &[Decision::Approve]), Outcome::Approved);
+        for blob in fs::read_dir(repo.root().join(".execlock/store")).unwrap() {
+            let t = fs::read(blob.unwrap().path()).unwrap();
+            assert!(!String::from_utf8_lossy(&t).contains("supersecret"));
+        }
     }
 }

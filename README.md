@@ -268,15 +268,18 @@ protect against.
 
 Measured, with the method and the misses written down in [evals/](evals/README.md):
 
-- **Labelled cases** ([results](evals/RESULTS.md)): 21 of 21 attack techniques
-  flagged with exactly the expected rule; 16 of 16 benign configs with no medium or
-  high finding; 20 of 20 edits classified correctly as drift or not drift
-  (reformatting, rotated tokens and cosmetic settings are not drift). The authors
-  wrote these cases, so they show the design works, not an independent catch rate.
+- **Labelled cases** ([results](evals/RESULTS.md)): 25 of 25 attack techniques
+  flagged with exactly the expected rule; 17 of 17 benign configs with no medium or
+  high finding; 22 of 22 edits classified correctly as drift or not drift
+  (reformatting, rotated tokens and cosmetic settings are not drift; a redirected
+  package registry is). The authors wrote these cases, so they show the design
+  works, not an independent catch rate.
 - **Real configs** ([details](evals/realworld/README.md)): 1,100 config files from
-  1,027 public repositories produced 2 medium or high findings, both false
-  positives, now tracked as eval cases. The sample also exposed a case-sensitivity
-  gap (`.VSCode/mcp.json`), fixed before release.
+  1,027 public repositories. The payload rules produced 2 medium or high findings,
+  both false positives, now tracked as eval cases. The 0.3.0 config checks produced
+  13 medium findings in 10 repositories, each read by hand and each accurate
+  (`bypassPermissions`, unsandboxed Codex, literal API keys, plain-HTTP remote
+  servers); false positives from the first run were fixed before release.
 - **Speed:** `scan` takes 47 ms on `facebook/react` and under 0.3 s on
   `microsoft/vscode` and `kubernetes/kubernetes` (Apple M5).
 
