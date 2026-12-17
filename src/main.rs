@@ -13,7 +13,8 @@ use execlock::scan::{ScanResult, scan};
 use execlock::store::Store;
 use execlock::watch::WatchOptions;
 use execlock::{
-    attribution, baseline, fsutil, mcp, notify, protect, review, sarif, signatures, signing, watch,
+    attribution, baseline, ci_init, fsutil, mcp, notify, protect, review, sarif, signatures,
+    signing, watch,
 };
 
 /// Pin and guard the files AI coding agents and IDEs execute automatically.
@@ -83,6 +84,11 @@ enum Cmd {
         #[arg(long, value_name = "KEY")]
         sign: Option<PathBuf>,
     },
+    /// Set up execlock in CI
+    Ci {
+        #[command(subcommand)]
+        cmd: CiCmd,
+    },
     /// Walk through unapproved changes and approve or reject each one
     Review {
         #[command(flatten)]
@@ -139,6 +145,27 @@ enum Cmd {
     },
 }
 
+#[derive(Subcommand)]
+enum CiCmd {
+    /// Write a GitHub Actions workflow (or GitLab job) that runs verify and scan
+    Init {
+        /// Repository root [default: current directory]
+        path: Option<PathBuf>,
+        /// Print a GitLab CI job instead of writing a GitHub workflow
+        #[arg(long)]
+        gitlab: bool,
+        /// With --gitlab, append the job to .gitlab-ci.yml
+        #[arg(long, requires = "gitlab")]
+        write: bool,
+        /// Replace an existing .github/workflows/execlock.yml
+        #[arg(long)]
+        force: bool,
+        /// Commit on a new branch, push, and open a pull request with gh (uses the network)
+        #[arg(long, conflicts_with = "gitlab")]
+        pr: bool,
+    },
+}
+
 struct Ctx {
     root: PathBuf,
     lock_path: PathBuf,
@@ -162,6 +189,34 @@ fn resolve(t: &Target) -> Result<Ctx> {
         None => root.join("agent.lock"),
     };
     Ok(Ctx { root, lock_path })
+}
+
+/// Scan, snapshot every surface file for revert, and write agent.lock.
+fn write_lock(ctx: &Ctx, reg: &Registry) -> Result<()> {
+    if ctx.lock_path.exists() && protect::is_protected(&ctx.lock_path).unwrap_or(false) {
+        bail!(
+            "{} is protected; run `execlock unprotect` first",
+            ctx.lock_path.display()
+        );
+    }
+    let res = scan(&ctx.root, reg)?;
+    let store = Store::open(&ctx.root)?;
+    for f in &res.files {
+        if let Ok(bytes) = fs::read(ctx.root.join(&f.path)) {
+            store.put(&bytes)?;
+        }
+    }
+    print_findings(&res.findings);
+    let entries = res.entry_count();
+    let files = res.files.len();
+    Lockfile::new(res.files).write(&ctx.lock_path)?;
+    println!(
+        "Locked {} across {} -> {}",
+        plural(entries, "auto-exec entry", "auto-exec entries"),
+        plural(files, "file", "files"),
+        ctx.lock_path.display()
+    );
+    Ok(())
 }
 
 fn home_dir() -> Option<PathBuf> {
@@ -262,31 +317,54 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 ExitCode::SUCCESS
             })
         }
-        Cmd::Lock { target, sign } => {
-            let ctx = resolve(&target)?;
-            if ctx.lock_path.exists() && protect::is_protected(&ctx.lock_path).unwrap_or(false) {
-                bail!(
-                    "{} is protected; run `execlock unprotect` first",
-                    ctx.lock_path.display()
+        Cmd::Ci {
+            cmd:
+                CiCmd::Init {
+                    path,
+                    gitlab,
+                    write,
+                    force,
+                    pr,
+                },
+        } => {
+            let ctx = resolve(&Target {
+                path,
+                home: false,
+                lockfile: None,
+            })?;
+            let mut files = Vec::new();
+            if !ctx.lock_path.exists() {
+                write_lock(&ctx, &reg)?;
+                files.push("agent.lock".to_string());
+            }
+            if gitlab {
+                if write {
+                    let p = ci_init::write_gitlab(&ctx.root)?;
+                    println!("Added the execlock job to {}", display_rel(&ctx.root, &p));
+                    files.push(".gitlab-ci.yml".into());
+                } else {
+                    print!("{}", ci_init::gitlab_job(&ci_init::current_tag()));
+                    return Ok(ExitCode::SUCCESS);
+                }
+            } else {
+                let p = ci_init::write_workflow(&ctx.root, force)?;
+                println!("Wrote {}", display_rel(&ctx.root, &p));
+                files.push(ci_init::WORKFLOW_PATH.into());
+            }
+            if pr {
+                let url = ci_init::open_pr(&ctx.root, &files)?;
+                println!("Opened {url}");
+            } else {
+                println!(
+                    "Next: review agent.lock, then commit:\n  git add {}\n  git commit -m \"Add execlock CI check\"",
+                    files.join(" ")
                 );
             }
-            let res = scan(&ctx.root, &reg)?;
-            let store = Store::open(&ctx.root)?;
-            for f in &res.files {
-                if let Ok(bytes) = fs::read(ctx.root.join(&f.path)) {
-                    store.put(&bytes)?;
-                }
-            }
-            print_findings(&res.findings);
-            let entries = res.entry_count();
-            let files = res.files.len();
-            Lockfile::new(res.files).write(&ctx.lock_path)?;
-            println!(
-                "Locked {} across {} -> {}",
-                plural(entries, "auto-exec entry", "auto-exec entries"),
-                plural(files, "file", "files"),
-                ctx.lock_path.display()
-            );
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Lock { target, sign } => {
+            let ctx = resolve(&target)?;
+            write_lock(&ctx, &reg)?;
             match sign {
                 Some(key) => {
                     let sig = signing::sign(&ctx.lock_path, &key)?;

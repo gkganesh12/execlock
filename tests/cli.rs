@@ -412,3 +412,44 @@ fn review_json_lists_pending() {
     assert_eq!(paths, [".claude/settings.json", ".vscode/tasks.json"]);
     assert_eq!(v[0]["drifts"][0]["kind"], "added");
 }
+
+#[test]
+fn ci_init_writes_workflow_and_lock() {
+    let dir = clean_repo();
+    bin()
+        .args(["ci", "init"])
+        .arg(dir.path())
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("git add"));
+    assert!(dir.path().join("agent.lock").exists());
+    let w = fs::read_to_string(dir.path().join(".github/workflows/execlock.yml")).unwrap();
+    assert!(w.contains("verify") || w.contains("gkganesh12/execlock@"));
+    // Second run refuses to overwrite.
+    bin().args(["ci", "init"]).arg(dir.path()).assert().code(2);
+}
+
+#[test]
+fn ci_init_gitlab_prints_job() {
+    let dir = clean_repo();
+    bin()
+        .args(["ci", "init", "--gitlab"])
+        .arg(dir.path())
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("execlock verify --frozen"));
+    assert!(!dir.path().join(".gitlab-ci.yml").exists());
+}
+
+#[test]
+fn pr_without_gh_prints_manual_steps() {
+    let dir = clean_repo();
+    let empty = tempfile::tempdir().unwrap();
+    bin()
+        .args(["ci", "init", "--pr"])
+        .arg(dir.path())
+        .env("PATH", empty.path())
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("gh pr create"));
+}
