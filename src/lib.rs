@@ -18,6 +18,7 @@ pub mod hash;
 pub mod jsonc;
 pub mod lockfile;
 pub mod mcp;
+pub mod mcp_pin;
 pub mod model;
 pub mod notify;
 pub mod parsers;

@@ -1,6 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
+use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand, ValueEnum};
@@ -13,8 +14,8 @@ use execlock::scan::{ScanResult, scan};
 use execlock::store::Store;
 use execlock::watch::WatchOptions;
 use execlock::{
-    attribution, baseline, ci_init, fsutil, guard, mcp, notify, protect, review, sarif, signatures,
-    signing, watch,
+    attribution, baseline, ci_init, fsutil, guard, mcp, mcp_pin, notify, protect, review, sarif,
+    signatures, signing, watch,
 };
 
 /// Pin and guard the files AI coding agents and IDEs execute automatically.
@@ -83,6 +84,12 @@ enum Cmd {
         /// Sign agent.lock with this SSH private key (writes agent.lock.sig)
         #[arg(long, value_name = "KEY")]
         sign: Option<PathBuf>,
+        /// Start each approved MCP server to read its tools (may download packages and contact remote servers)
+        #[arg(long)]
+        mcp_tools: bool,
+        /// Seconds to wait for each MCP server with --mcp-tools
+        #[arg(long, value_name = "SECS", default_value_t = 10)]
+        mcp_timeout: u64,
     },
     /// Set up execlock in CI
     Ci {
@@ -110,6 +117,12 @@ enum Cmd {
         /// Require agent.lock to be signed by a key in this OpenSSH allowed_signers file
         #[arg(long, value_name = "FILE")]
         allowed_signers: Option<PathBuf>,
+        /// Start each approved MCP server to read its tools (may download packages and contact remote servers)
+        #[arg(long)]
+        mcp_tools: bool,
+        /// Seconds to wait for each MCP server with --mcp-tools
+        #[arg(long, value_name = "SECS", default_value_t = 10)]
+        mcp_timeout: u64,
     },
     /// Watch surfaces and alert on unapproved changes as they happen
     Watch {
@@ -228,7 +241,7 @@ fn resolve(t: &Target) -> Result<Ctx> {
 }
 
 /// Scan, snapshot every surface file for revert, and write agent.lock.
-fn write_lock(ctx: &Ctx, reg: &Registry) -> Result<()> {
+fn write_lock(ctx: &Ctx, reg: &Registry, mcp_timeout: Option<Duration>) -> Result<()> {
     if ctx.lock_path.exists() && protect::is_protected(&ctx.lock_path).unwrap_or(false) {
         bail!(
             "{} is protected; run `execlock unprotect` first",
@@ -245,7 +258,35 @@ fn write_lock(ctx: &Ctx, reg: &Registry) -> Result<()> {
     print_findings(&res.findings);
     let entries = res.entry_count();
     let files = res.files.len();
-    Lockfile::new(res.files).write(&ctx.lock_path)?;
+    let mut lock = Lockfile::new(res.files);
+    match mcp_timeout {
+        Some(t) => {
+            let (sets, skipped) =
+                mcp_pin::probe_files(&ctx.root, reg, &lock.files, None, t, &mut |s| {
+                    eprintln!("execlock: starting MCP server {s}")
+                });
+            print_skipped(&skipped);
+            println!(
+                "Pinned {} from {}.",
+                plural(sets.iter().map(|s| s.tools.len()).sum(), "tool", "tools"),
+                plural(sets.len(), "MCP server", "MCP servers")
+            );
+            lock.mcp_tools = sets;
+        }
+        None => {
+            if let Ok(old) = Lockfile::read(&ctx.lock_path) {
+                lock.mcp_tools = mcp_pin::carry_forward(&old, &lock.files);
+                let dropped = old.mcp_tools.len() - lock.mcp_tools.len();
+                if dropped > 0 {
+                    println!(
+                        "Dropped tool pins for {} whose config changed; re-pin with `execlock lock --mcp-tools`.",
+                        plural(dropped, "MCP server", "MCP servers")
+                    );
+                }
+            }
+        }
+    }
+    lock.write(&ctx.lock_path)?;
     println!(
         "Locked {} across {} -> {}",
         plural(entries, "auto-exec entry", "auto-exec entries"),
@@ -508,7 +549,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             })?;
             let mut files = Vec::new();
             if !ctx.lock_path.exists() {
-                write_lock(&ctx, &reg)?;
+                write_lock(&ctx, &reg, None)?;
                 files.push("agent.lock".to_string());
             }
             if gitlab {
@@ -536,9 +577,18 @@ fn run(cli: Cli) -> Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
-        Cmd::Lock { target, sign } => {
+        Cmd::Lock {
+            target,
+            sign,
+            mcp_tools,
+            mcp_timeout,
+        } => {
             let ctx = resolve(&target)?;
-            write_lock(&ctx, &reg)?;
+            write_lock(
+                &ctx,
+                &reg,
+                mcp_tools.then(|| Duration::from_secs(mcp_timeout)),
+            )?;
             match sign {
                 Some(key) => {
                     let sig = signing::sign(&ctx.lock_path, &key)?;
@@ -629,6 +679,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
             frozen,
             sarif: sarif_out,
             allowed_signers,
+            mcp_tools,
+            mcp_timeout,
         } => {
             let ctx = resolve(&target)?;
             let Some((lock, lock_bytes)) = require_lock_bytes(&ctx)? else {
@@ -644,7 +696,25 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 }
             }
             let res = scan(&ctx.root, &reg)?;
-            let drifts = diff(&lock, &res.files);
+            let mut drifts = diff(&lock, &res.files);
+            if mcp_tools {
+                if lock.mcp_tools.is_empty() {
+                    println!(
+                        "note: agent.lock has no MCP tool pins; create them with `execlock lock --mcp-tools`."
+                    );
+                } else {
+                    let (sets, skipped) = mcp_pin::probe_files(
+                        &ctx.root,
+                        &reg,
+                        &res.files,
+                        Some(&lock),
+                        Duration::from_secs(mcp_timeout),
+                        &mut |s| eprintln!("execlock: starting MCP server {s}"),
+                    );
+                    print_skipped(&skipped);
+                    drifts.extend(mcp_pin::diff_tools(&lock.mcp_tools, &sets));
+                }
+            }
             if let Some(path) = sarif_out {
                 fs::write(
                     &path,
@@ -926,6 +996,12 @@ fn print_scan(res: &ScanResult) {
     }
     if res.unreadable > 0 {
         println!("note: {} paths could not be read.", res.unreadable);
+    }
+}
+
+fn print_skipped(skipped: &[mcp_pin::Skipped]) {
+    for s in skipped {
+        println!("SKIPPED  {}  {}  {}", s.path, s.trigger, s.reason);
     }
 }
 

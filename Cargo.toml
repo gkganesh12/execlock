@@ -20,10 +20,12 @@ dunce = "1.0.5"
 globset = "0.4.22"
 notify = "9.0.0"
 regex = "1.13.2"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sha2 = "0.11.3"
 toml = "1.2.3"
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
 walkdir = "2"
 
 [dev-dependencies]

@@ -19,6 +19,10 @@ pub struct Lockfile {
     pub generated_by: String,
     #[serde(default, rename = "file", skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<FileRecord>,
+    /// Pinned MCP tool definitions (`lock --mcp-tools`). Optional: older versions
+    /// of execlock ignore this table.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mcp_tools: Vec<crate::mcp_pin::McpToolSet>,
 }
 
 impl Lockfile {
@@ -28,6 +32,7 @@ impl Lockfile {
             version: VERSION,
             generated_by: format!("execlock {}", env!("CARGO_PKG_VERSION")),
             files,
+            mcp_tools: Vec::new(),
         }
     }
 
@@ -143,5 +148,37 @@ mod tests {
             let err = Lockfile::parse(text(bad).as_bytes()).unwrap_err();
             assert!(err.to_string().contains("unsafe path"), "{bad}: {err}");
         }
+    }
+
+    #[test]
+    fn mcp_tools_table_is_optional_both_ways() {
+        let old = "version = 1\ngenerated_by = \"execlock 0.2.0\"\n\n[[file]]\npath = \".mcp.json\"\nsurface = \"mcp.config\"\nfile_sha256 = \"ab\"\n";
+        let l = Lockfile::parse(old.as_bytes()).unwrap();
+        assert!(l.mcp_tools.is_empty());
+        let mut l2 = l.clone();
+        l2.mcp_tools.push(crate::mcp_pin::McpToolSet {
+            path: ".mcp.json".into(),
+            trigger: "mcp:x".into(),
+            tools: vec![crate::mcp_pin::ToolHash {
+                name: "t".into(),
+                sha256: "cd".into(),
+            }],
+        });
+        let text = toml::to_string(&l2).unwrap();
+        assert!(text.contains("[[mcp_tools]]"));
+        assert_eq!(Lockfile::parse(text.as_bytes()).unwrap(), l2);
+        // A reader without the field (0.2.0) still accepts the file.
+        #[derive(serde::Deserialize)]
+        #[allow(dead_code)]
+        struct V020 {
+            version: u32,
+            generated_by: String,
+            #[serde(default, rename = "file")]
+            files: Vec<FileRecord>,
+        }
+        let v: V020 = toml::from_str(&text).unwrap();
+        assert_eq!(v.files.len(), 1);
+        // Without pins, no table is written.
+        assert!(!toml::to_string(&l).unwrap().contains("mcp_tools"));
     }
 }

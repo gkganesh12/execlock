@@ -493,3 +493,51 @@ fn guard_add_list_status_remove() {
         .stdout(predicate::str::contains("No folders"));
     g(&["run"]).assert().code(2);
 }
+
+#[test]
+fn lock_and_verify_with_mcp_tools() {
+    let dir = tempfile::tempdir().unwrap();
+    let exe = env!("CARGO_BIN_EXE_execlock").replace('\\', "\\\\");
+    write(
+        dir.path(),
+        ".mcp.json",
+        &format!(r#"{{"mcpServers": {{"self": {{"command": "{exe}", "args": ["mcp"]}}}}}}"#),
+    );
+    bin()
+        .args(["lock", "--mcp-tools"])
+        .arg(dir.path())
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Pinned 3 tools"));
+    let lock_text = fs::read_to_string(dir.path().join("agent.lock")).unwrap();
+    assert_eq!(
+        lock_text.matches("[[mcp_tools.tool]]").count(),
+        3,
+        "{lock_text}"
+    );
+    bin()
+        .args(["verify", "--frozen", "--mcp-tools"])
+        .arg(dir.path())
+        .assert()
+        .success();
+    // A plain lock keeps the pins of unchanged servers.
+    bin().arg("lock").arg(dir.path()).assert().success();
+    let again = fs::read_to_string(dir.path().join("agent.lock")).unwrap();
+    assert_eq!(again.matches("[[mcp_tools.tool]]").count(), 3);
+    // A tool whose pinned hash no longer matches is drift.
+    let tampered = regex::Regex::new(r#"(name = "scan"\nsha256 = ")[0-9a-f]{64}"#)
+        .unwrap()
+        .replace(
+            &again,
+            "${1}0000000000000000000000000000000000000000000000000000000000000000",
+        )
+        .into_owned();
+    assert_ne!(tampered, again);
+    fs::write(dir.path().join("agent.lock"), tampered).unwrap();
+    bin()
+        .args(["verify", "--frozen", "--mcp-tools"])
+        .arg(dir.path())
+        .assert()
+        .code(1)
+        .stdout(predicate::str::contains("mcp:self tool:scan"));
+}
