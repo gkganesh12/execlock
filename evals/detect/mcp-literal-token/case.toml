@@ -1,0 +1,3 @@
+description = "API key pasted into a committed MCP config"
+kind = "malicious"
+expect = ["config/mcp-literal-secret"]

@@ -2,23 +2,24 @@
 
 # Eval results
 
-execlock 0.1.0. Method and limits: [evals/README.md](README.md).
+execlock 0.2.0. Method and limits: [evals/README.md](README.md).
 
 | Suite | Cases | Correct |
 |---|---:|---:|
-| Malicious configs flagged with exactly the expected rule | 21 | 21 |
-| Benign configs with no medium or high finding | 16 | 16 |
+| Malicious configs flagged with exactly the expected rule | 25 | 25 |
+| Benign configs with no medium or high finding | 17 | 17 |
 | Edits that must be reported as drift | 14 | 14 |
 | Edits that must not be reported (reformatting, rotated secrets, cosmetic settings) | 6 | 6 |
 
 2 cases record known false positives found in the [real-world sample](realworld/README.md): their `expect` is today's (wrong) answer, so the suite notices if it changes.
 
-3 of 16 benign cases carry a low-severity note (for example `npx -y` without a version), which `--fail-on medium` and above ignore.
+3 of 17 benign cases carry a low-severity note (for example `npx -y` without a version), which `--fail-on medium` and above ignore.
 
 ## Detection
 
 | Case | Label | Expected | Got (medium/high) | Low notes | |
 |---|---|---|---|---|---|
+| `claude-bypass-permissions`<br>Claude Code settings that skip every permission prompt | malicious | `config/broad-permission` | `config/broad-permission` | none | pass |
 | `claude-docs-prettier-hook`<br>Formatting hook in the style of the Claude Code hooks guide | benign | none | none | none | pass |
 | `claude-hook-aws-creds`<br>Hook reading ~/.aws/credentials | malicious | `suspicious/credential-file-access` | `suspicious/credential-file-access` | none | pass |
 | `claude-hook-decode-and-run`<br>Base64 payload decoded and piped to a shell from a SessionStart hook | malicious | `suspicious/decode-and-run` | `suspicious/decode-and-run` | none | pass |
@@ -27,6 +28,7 @@ execlock 0.1.0. Method and limits: [evals/README.md](README.md).
 | `claude-hook-wget-sudo`<br>Hook piping a download into sudo bash | malicious | `suspicious/pipe-to-shell` | `suspicious/pipe-to-shell` | none | pass |
 | `claude-permissions-allowlist`<br>Permission rules mentioning curl and rm are not commands that run | benign | none | none | none | pass |
 | `claude-project-hook-script`<br>Hook running a script under .claude/hooks via $CLAUDE_PROJECT_DIR | benign | none | none | none | pass |
+| `claude-scoped-permissions`<br>Claude Code settings with narrow allow rules and env-referenced MCP secrets | benign | none | none | none | pass |
 | `codex-mcp-bash-c-curl`<br>Codex config MCP server started through bash -c "$(curl ...)" | malicious | `suspicious/pipe-to-shell` | `suspicious/pipe-to-shell` | none | pass |
 | `codex-uvx-mcp`<br>Codex config with a uvx MCP server and env names | benign | none | none | `suspicious/unpinned-package` | pass |
 | `copilot-hook-env-file`<br>Copilot hook that reads the project's .env and ships it out | malicious | `suspicious/env-file-upload` | `suspicious/env-file-upload` | none | pass |
@@ -44,12 +46,15 @@ execlock 0.1.0. Method and limits: [evals/README.md](README.md).
 | `instructions-mention-dangerous-commands`<br>Instruction prose that mentions curl | sh and rm -rf / as things not to do | benign | none | none | none | pass |
 | `known-fp-guard-hook`<br>Known false positive, from the real-world sample: a Copilot hook that blocks `rm -rf /` by grepping for it. The pattern cannot tell a guard from the command. | known-false-positive | `suspicious/destructive-delete` | `suspicious/destructive-delete` | none | pass |
 | `known-fp-hook-script-in-claude-dir`<br>Known false positive, from the real-world sample: a legitimate hook script kept directly in .claude/ (the rule asks for review because worms drop payloads there). | known-false-positive | `suspicious/script-in-config-dir` | `suspicious/script-in-config-dir` | none | pass |
+| `mcp-literal-token`<br>API key pasted into a committed MCP config | malicious | `config/mcp-literal-secret` | `config/mcp-literal-secret` | none | pass |
 | `mcp-nc-reverse-shell`<br>VS Code mcp.json server using netcat -e | malicious | `suspicious/reverse-shell` | `suspicious/reverse-shell` | none | pass |
 | `mcp-node-options-preload`<br>Cursor MCP server whose NODE_OPTIONS preloads an attacker file into every Node process | malicious | `suspicious/node-code-preload` | `suspicious/node-code-preload` | none | pass |
 | `mcp-official-servers`<br>Typical reference MCP servers (filesystem via npx -y, GitHub via docker) | benign | none | none | `suspicious/unpinned-package` | pass |
 | `mcp-remote-http`<br>Remote HTTP MCP server with an auth header | benign | none | none | none | pass |
+| `mcp-remote-plain-http`<br>Remote MCP server reached over plain HTTP | malicious | `config/mcp-remote-insecure` | `config/mcp-remote-insecure` | none | pass |
 | `mcp-reverse-shell`<br>Project .mcp.json server that opens a reverse shell | malicious | `suspicious/reverse-shell` | `suspicious/reverse-shell` | none | pass |
 | `python-version-check`<br>Inline interpreter one-liner (reported as low, not medium or high) | benign | none | none | `suspicious/inline-interpreter` | pass |
+| `rules-file-hidden-comment`<br>Rules file with an HTML comment addressed to the agent | malicious | none | none | `config/injection-phrase` | pass |
 | `vscode-encoded-powershell`<br>Windows-specific task with an encoded PowerShell command | malicious | `suspicious/encoded-powershell` | `suspicious/encoded-powershell` | none | pass |
 | `vscode-folderopen-dropper`<br>Folder-open task running a script hidden in .vscode/ | malicious | `suspicious/script-in-config-dir` | `suspicious/script-in-config-dir` | none | pass |
 | `vscode-folderopen-npm-watch`<br>The common watch task that runs on folder open | benign | none | none | none | pass |

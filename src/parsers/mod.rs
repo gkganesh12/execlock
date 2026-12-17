@@ -82,6 +82,9 @@ pub fn parse(kind: ParserKind, path: &str, bytes: &[u8]) -> ParseOutput {
         if kind == ParserKind::WholeFile && text::is_script(path, t) {
             findings.extend(signatures::builtin().check(path, t));
         }
+        if kind == ParserKind::Instructions {
+            findings.extend(crate::checks::check_instructions(path, t));
+        }
     }
     let result: Result<Vec<ExecEntry>> = match kind {
         ParserKind::Instructions => Ok(vec![ExecEntry::whole_file("content", bytes, None)]),
@@ -92,7 +95,12 @@ pub fn parse(kind: ParserKind, path: &str, bytes: &[u8]) -> ParseOutput {
         )]),
         _ => match text {
             None => Err(anyhow::anyhow!("file is not valid UTF-8")),
-            Some(t) => structured(kind, t),
+            Some(t) => structured(kind, t).map(|(entries, value)| {
+                if let Some(v) = value {
+                    findings.extend(crate::checks::check_value(kind, path, &v));
+                }
+                entries
+            }),
         },
     };
     let mut entries = match result {
@@ -113,23 +121,26 @@ pub fn parse(kind: ParserKind, path: &str, bytes: &[u8]) -> ParseOutput {
     if !matches!(kind, ParserKind::Instructions | ParserKind::WholeFile) {
         findings.extend(signatures::builtin().check_exec(path, &entries));
         findings.extend(crate::unpinned::check_entries(path, &entries));
+        findings.extend(crate::checks::check_entries(path, &entries));
     }
     ParseOutput { entries, findings }
 }
 
-fn structured(kind: ParserKind, text: &str) -> Result<Vec<ExecEntry>> {
+/// The entries of a structured file, and its parsed value when it has one (for
+/// config checks).
+fn structured(kind: ParserKind, text: &str) -> Result<(Vec<ExecEntry>, Option<Value>)> {
     if kind == ParserKind::GitConfig {
-        return Ok(git::config_entries(text));
+        return Ok((git::config_entries(text), None));
     }
     if kind == ParserKind::JetbrainsWorkspace {
-        return Ok(agents::jetbrains_workspace_entries(text));
+        return Ok((agents::jetbrains_workspace_entries(text), None));
     }
     if kind == ParserKind::CodexToml {
-        let v: toml::Value = toml::from_str(text)?;
-        return Ok(mcp::codex_entries(&serde_json::to_value(v)?));
+        let v = serde_json::to_value(toml::from_str::<toml::Value>(text)?)?;
+        return Ok((mcp::codex_entries(&v), Some(v)));
     }
     let v = jsonc::parse(text)?;
-    Ok(match kind {
+    let entries = match kind {
         ParserKind::ClaudeSettings => claude::entries(&v),
         ParserKind::VscodeTasks => vscode::task_entries(&v),
         ParserKind::VscodeSettings => vscode::settings_entries(&v),
@@ -147,7 +158,8 @@ fn structured(kind: ParserKind, text: &str) -> Result<Vec<ExecEntry>> {
         | ParserKind::CodexToml
         | ParserKind::Instructions
         | ParserKind::WholeFile => Vec::new(),
-    })
+    };
+    Ok((entries, Some(v)))
 }
 
 #[cfg(test)]
