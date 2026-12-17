@@ -46,9 +46,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: gkganesh12/execlock@v0.2.0
+      - uses: gkganesh12/execlock@v0.3.0
         with:
-          version: v0.2.0        # download this release (checksum-verified)
+          version: v0.3.0        # download this release (checksum-verified)
       - uses: github/codeql-action/upload-sarif@v4
         if: always()
         with:
@@ -78,9 +78,9 @@ cannot change, such as the protected base branch:
         env:
           BASE_REF: ${{ github.base_ref }}
         run: git show "origin/$BASE_REF:.github/allowed_signers" > "$RUNNER_TEMP/allowed_signers"
-      - uses: gkganesh12/execlock@v0.2.0
+      - uses: gkganesh12/execlock@v0.3.0
         with:
-          version: v0.2.0
+          version: v0.3.0
           allowed-signers: ${{ runner.temp }}/allowed_signers
 ```
 
@@ -100,7 +100,7 @@ With [pre-commit](https://pre-commit.com), add to `.pre-commit-config.yaml`:
 ```yaml
 repos:
   - repo: https://github.com/gkganesh12/execlock
-    rev: v0.2.0
+    rev: v0.3.0
     hooks:
       - id: execlock-verify   # fail on unapproved changes
       - id: execlock-scan     # fail on high-severity suspicious commands
@@ -121,8 +121,8 @@ The installer needs `sh`, `curl`, `tar` and `sha256sum` or `shasum`. It checks t
 download against the release's `SHA256SUMS` before installing.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/gkganesh12/execlock/v0.2.0/install.sh \
-  | EXECLOCK_VERSION=v0.2.0 EXECLOCK_INSTALL_DIR="$PWD/.bin" sh
+curl -fsSL https://raw.githubusercontent.com/gkganesh12/execlock/v0.3.0/install.sh \
+  | EXECLOCK_VERSION=v0.3.0 EXECLOCK_INSTALL_DIR="$PWD/.bin" sh
 ./.bin/execlock verify --frozen --sarif execlock.sarif
 ```
 
@@ -133,7 +133,7 @@ execlock:
   image: alpine:3
   script:
     - apk add --no-cache curl
-    - curl -fsSL https://raw.githubusercontent.com/gkganesh12/execlock/v0.2.0/install.sh | EXECLOCK_VERSION=v0.2.0 EXECLOCK_INSTALL_DIR="$PWD/.bin" sh
+    - curl -fsSL https://raw.githubusercontent.com/gkganesh12/execlock/v0.3.0/install.sh | EXECLOCK_VERSION=v0.3.0 EXECLOCK_INSTALL_DIR="$PWD/.bin" sh
     - ./.bin/execlock verify --frozen
 ```
 
