@@ -17,6 +17,9 @@ allow = [
   "Zlib",
   "BSL-1.0",
   "CC0-1.0",
+  # ring/subtle (TLS for remote MCP tool pinning) and webpki-roots (Mozilla CA list)
+  "BSD-3-Clause",
+  "CDLA-Permissive-2.0",
 ]
 confidence-threshold = 0.9
 

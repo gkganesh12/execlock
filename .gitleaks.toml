@@ -9,3 +9,20 @@ condition = "AND"
 paths = ['''^src/(hash|signatures)\.rs$''']
 regexTarget = "match"
 regexes = ['''hunter2supersecret''', '''Bearer abc(def)?123(def|456)?''']
+
+[[allowlists]]
+description = "Made-up keys that test and evaluate the mcp-literal-secret check (never real credentials)"
+condition = "AND"
+paths = [
+  '''^src/checks\.rs$''',
+  '''^evals/detect/mcp-literal-token/repo/\.cursor/mcp\.json$''',
+  '''^docs/superpowers/plans/2026-12-17-phase-a-lockfile-deeper\.md$''',
+]
+regexTarget = "line"
+regexes = [
+  '''AKIAIOSFODNN7ABCDEFG''',
+  '''sk_live_51Hx9q2Lk''',
+  '''ghp_R7mK2pQ9xV4tL8wN3zB6''',
+  '''ghp_abc123def456ghi789''',
+  '''a8f3c91d7e2b4[0-9a-f]+''',
+]

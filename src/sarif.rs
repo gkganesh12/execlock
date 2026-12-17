@@ -65,6 +65,11 @@ pub fn render(drifts: &[Drift], findings: &[Finding]) -> Value {
         ),
     ];
     rules.extend(
+        crate::checks::RULES
+            .iter()
+            .map(|(id, d)| rule(&format!("execlock/{id}"), d)),
+    );
+    rules.extend(
         signatures::builtin()
             .all()
             .iter()

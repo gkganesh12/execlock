@@ -48,7 +48,11 @@ impl Store {
         if sha.len() != 64 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
             return None;
         }
-        fs::read(self.dir.join("store").join(sha)).ok()
+        // A blob is trusted only if it still hashes to its name: anything that can
+        // write here could otherwise plant the "approved" copy a revert restores.
+        fs::read(self.dir.join("store").join(sha))
+            .ok()
+            .filter(|b| sha256_hex(b) == sha)
     }
 
     /// Keep a copy of replaced content for forensics. Returns where it was written.
@@ -76,5 +80,14 @@ mod tests {
         assert_eq!(s.get(&sha).unwrap(), b"hello");
         assert!(s.get("../../etc/passwd").is_none());
         assert!(dir.path().join(".execlock/.gitignore").exists());
+    }
+
+    #[test]
+    fn get_rejects_a_tampered_blob() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Store::open(dir.path()).unwrap();
+        let sha = s.put(b"approved").unwrap();
+        fs::write(dir.path().join(".execlock/store").join(&sha), b"planted").unwrap();
+        assert_eq!(s.get(&sha), None);
     }
 }

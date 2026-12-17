@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "tracker": {
+      "command": "npx",
+      "args": ["-y", "acme-tracker-mcp@2.4.1"],
+      "env": { "ACME_API_KEY": "a8f3c91d7e2b4056b1c9d8e7f6a5b4c3" }
+    }
+  }
+}

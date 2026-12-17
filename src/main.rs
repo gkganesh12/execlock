@@ -1,6 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
+use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand, ValueEnum};
@@ -12,7 +13,10 @@ use execlock::registry::Registry;
 use execlock::scan::{ScanResult, scan};
 use execlock::store::Store;
 use execlock::watch::WatchOptions;
-use execlock::{attribution, mcp, notify, protect, sarif, signatures, signing, watch};
+use execlock::{
+    attribution, baseline, ci_init, fsutil, guard, mcp, mcp_pin, notify, protect, review, sarif,
+    signatures, signing, watch,
+};
 
 /// Pin and guard the files AI coding agents and IDEs execute automatically.
 #[derive(Parser)]
@@ -63,6 +67,15 @@ enum Cmd {
         /// Exit 1 if any finding is at least this severe
         #[arg(long, value_enum)]
         fail_on: Option<Level>,
+        /// Only report findings in files changed since this git ref (e.g. origin/main)
+        #[arg(long, value_name = "REF")]
+        since: Option<String>,
+        /// Hide findings recorded in this baseline file
+        #[arg(long, value_name = "FILE")]
+        baseline: Option<PathBuf>,
+        /// Record every current finding in this baseline file and exit 0
+        #[arg(long, value_name = "FILE", conflicts_with_all = ["baseline", "fail_on"])]
+        write_baseline: Option<PathBuf>,
     },
     /// Approve the current state: write agent.lock and snapshot files for revert
     Lock {
@@ -71,6 +84,25 @@ enum Cmd {
         /// Sign agent.lock with this SSH private key (writes agent.lock.sig)
         #[arg(long, value_name = "KEY")]
         sign: Option<PathBuf>,
+        /// Start each approved MCP server to read its tools (may download packages and contact remote servers)
+        #[arg(long)]
+        mcp_tools: bool,
+        /// Seconds to wait for each MCP server with --mcp-tools
+        #[arg(long, value_name = "SECS", default_value_t = 10)]
+        mcp_timeout: u64,
+    },
+    /// Set up execlock in CI
+    Ci {
+        #[command(subcommand)]
+        cmd: CiCmd,
+    },
+    /// Walk through unapproved changes and approve or reject each one
+    Review {
+        #[command(flatten)]
+        target: Target,
+        /// Print the pending changes as JSON instead of prompting
+        #[arg(long)]
+        json: bool,
     },
     /// Compare against agent.lock and report unapproved changes
     Verify {
@@ -85,6 +117,12 @@ enum Cmd {
         /// Require agent.lock to be signed by a key in this OpenSSH allowed_signers file
         #[arg(long, value_name = "FILE")]
         allowed_signers: Option<PathBuf>,
+        /// Start each approved MCP server to read its tools (may download packages and contact remote servers)
+        #[arg(long)]
+        mcp_tools: bool,
+        /// Seconds to wait for each MCP server with --mcp-tools
+        #[arg(long, value_name = "SECS", default_value_t = 10)]
+        mcp_timeout: u64,
     },
     /// Watch surfaces and alert on unapproved changes as they happen
     Watch {
@@ -99,6 +137,11 @@ enum Cmd {
         /// Require agent.lock to be signed by a key in this allowed_signers file before watching
         #[arg(long, value_name = "FILE")]
         allowed_signers: Option<PathBuf>,
+    },
+    /// Watch every locked folder on this machine from a background service
+    Guard {
+        #[command(subcommand)]
+        cmd: GuardCmd,
     },
     /// Make approved surface files and agent.lock immutable, blocking writes before they happen
     Protect {
@@ -118,6 +161,58 @@ enum Cmd {
         #[arg(long)]
         root: Option<PathBuf>,
     },
+}
+
+#[derive(Subcommand)]
+enum CiCmd {
+    /// Write a GitHub Actions workflow (or GitLab job) that runs verify and scan
+    Init {
+        /// Repository root [default: current directory]
+        path: Option<PathBuf>,
+        /// Print a GitLab CI job instead of writing a GitHub workflow
+        #[arg(long)]
+        gitlab: bool,
+        /// With --gitlab, append the job to .gitlab-ci.yml
+        #[arg(long, requires = "gitlab")]
+        write: bool,
+        /// Replace an existing .github/workflows/execlock.yml
+        #[arg(long)]
+        force: bool,
+        /// Commit on a new branch, push, and open a pull request with gh (uses the network)
+        #[arg(long, conflicts_with = "gitlab")]
+        pr: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum GuardCmd {
+    /// Add a folder with an agent.lock [default: current directory]
+    Add {
+        path: Option<PathBuf>,
+        /// Also add every folder under your home directory that has an agent.lock
+        #[arg(long)]
+        discover: bool,
+    },
+    /// Stop guarding a folder
+    Remove { path: PathBuf },
+    /// List guarded folders
+    List,
+    /// Show unapproved changes and the last event for each guarded folder
+    Status {
+        /// Print JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Start the guard at login (LaunchAgent, systemd user unit, or Task Scheduler)
+    Install {
+        /// Restore approved copies instead of only alerting
+        #[arg(long)]
+        revert: bool,
+    },
+    /// Stop the guard and remove it from login
+    Uninstall,
+    /// Run the guard in the foreground (what the service runs)
+    Run,
 }
 
 struct Ctx {
@@ -143,6 +238,239 @@ fn resolve(t: &Target) -> Result<Ctx> {
         None => root.join("agent.lock"),
     };
     Ok(Ctx { root, lock_path })
+}
+
+/// Scan, snapshot every surface file for revert, and write agent.lock.
+fn write_lock(ctx: &Ctx, reg: &Registry, mcp_timeout: Option<Duration>) -> Result<()> {
+    if ctx.lock_path.exists() && protect::is_protected(&ctx.lock_path).unwrap_or(false) {
+        bail!(
+            "{} is protected; run `execlock unprotect` first",
+            ctx.lock_path.display()
+        );
+    }
+    let res = scan(&ctx.root, reg)?;
+    let store = Store::open(&ctx.root)?;
+    for f in &res.files {
+        if let Ok(bytes) = execlock::scan::record_bytes(&ctx.root, &ctx.root.join(&f.path)) {
+            store.put(&bytes)?;
+        }
+    }
+    print_findings(&res.findings);
+    let entries = res.entry_count();
+    let files = res.files.len();
+    let mut lock = Lockfile::new(res.files);
+    match mcp_timeout {
+        Some(t) => {
+            let (sets, skipped) =
+                mcp_pin::probe_files(&ctx.root, reg, &lock.files, None, t, &mut |s| {
+                    eprintln!("execlock: starting MCP server {s}")
+                });
+            print_skipped(&skipped);
+            println!(
+                "Pinned {} from {}.",
+                plural(sets.iter().map(|s| s.tools.len()).sum(), "tool", "tools"),
+                plural(sets.len(), "MCP server", "MCP servers")
+            );
+            let mut sets = sets;
+            // A server that could not be reached this time keeps its old pin, as
+            // long as its config is unchanged: a timeout must not erase a pin.
+            if let Ok(old) = Lockfile::read(&ctx.lock_path) {
+                let kept: Vec<_> = mcp_pin::carry_forward(&old, &lock.files)
+                    .into_iter()
+                    .filter(|t| {
+                        skipped
+                            .iter()
+                            .any(|s| s.path == t.path && s.trigger == t.trigger)
+                    })
+                    .collect();
+                if !kept.is_empty() {
+                    println!(
+                        "Kept the previous pins for {} that could not be checked.",
+                        plural(kept.len(), "MCP server", "MCP servers")
+                    );
+                    sets.extend(kept);
+                }
+            }
+            lock.mcp_tools = sets;
+        }
+        None => {
+            if let Ok(old) = Lockfile::read(&ctx.lock_path) {
+                lock.mcp_tools = mcp_pin::carry_forward(&old, &lock.files);
+                let dropped = old.mcp_tools.len() - lock.mcp_tools.len();
+                if dropped > 0 {
+                    println!(
+                        "Dropped tool pins for {} whose config changed; re-pin with `execlock lock --mcp-tools`.",
+                        plural(dropped, "MCP server", "MCP servers")
+                    );
+                }
+            }
+        }
+    }
+    lock.write(&ctx.lock_path)?;
+    println!(
+        "Locked {} across {} -> {}",
+        plural(entries, "auto-exec entry", "auto-exec entries"),
+        plural(files, "file", "files"),
+        ctx.lock_path.display()
+    );
+    guard_hint(&ctx.root);
+    Ok(())
+}
+
+/// A running guard loaded the old agent.lock and never reloads it (so malware
+/// cannot approve itself). Tell the user how to hand it the new one.
+fn guard_hint(root: &Path) {
+    let Ok(cfg_path) = guard::config_path() else {
+        return;
+    };
+    let Ok(cfg) = guard::GuardConfig::load(&cfg_path) else {
+        return;
+    };
+    let here = dunce::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    if cfg.repos.contains(&here) {
+        println!(
+            "This folder is guarded: run `execlock guard install` to restart the guard with the new agent.lock."
+        );
+    }
+}
+
+fn guard_cmd(cmd: GuardCmd, reg: &Registry) -> Result<ExitCode> {
+    let cfg_path = guard::config_path()?;
+    let mut cfg = guard::GuardConfig::load(&cfg_path)?;
+    let service = guard::service::ServiceKind::current();
+    match cmd {
+        GuardCmd::Add { path, discover } => {
+            let mut added = Vec::new();
+            if discover {
+                let home = home_dir().context("cannot find your home directory")?;
+                for p in guard::discover(&home) {
+                    if guard::add(&mut cfg, &p)? {
+                        added.push(p);
+                    }
+                }
+            }
+            if path.is_some() || !discover {
+                let p = path.unwrap_or_else(|| PathBuf::from("."));
+                if guard::add(&mut cfg, &p)? {
+                    added.push(dunce::canonicalize(&p)?);
+                }
+            }
+            cfg.save(&cfg_path)?;
+            for p in &added {
+                println!("Guarding {}", p.display());
+            }
+            if added.is_empty() {
+                println!("Nothing new to guard.");
+            }
+            if service
+                .is_some_and(|k| home_dir().is_some_and(|h| guard::service::is_installed(k, &h)))
+            {
+                println!("Restart the guard to pick this up: execlock guard install");
+            } else {
+                println!("Start it at login with: execlock guard install");
+            }
+        }
+        GuardCmd::Remove { path } => {
+            if !guard::remove(&mut cfg, &path) {
+                bail!("{} is not guarded", path.display());
+            }
+            cfg.save(&cfg_path)?;
+            println!("Stopped guarding {}", path.display());
+        }
+        GuardCmd::List => {
+            if cfg.repos.is_empty() {
+                println!("No folders are guarded. Add one with: execlock guard add <path>");
+            }
+            for r in &cfg.repos {
+                println!("{}", r.display());
+            }
+        }
+        GuardCmd::Status { json } => {
+            let st = guard::status(&cfg, reg);
+            if json {
+                println!("{}", serde_json::to_string_pretty(&st)?);
+                return Ok(ExitCode::SUCCESS);
+            }
+            match (service, home_dir()) {
+                (Some(k), Some(h)) => println!(
+                    "Service: {} ({})",
+                    if guard::service::is_installed(k, &h) {
+                        "installed"
+                    } else {
+                        "not installed"
+                    },
+                    k.name()
+                ),
+                _ => println!("Service: not supported on this OS"),
+            }
+            if st.is_empty() {
+                println!("No folders are guarded.");
+            }
+            for r in st {
+                let drift = match (r.drift, &r.error) {
+                    (Some(0), _) => "clean".to_string(),
+                    (Some(n), _) => format!(
+                        "{n} unapproved {}",
+                        if n == 1 { "change" } else { "changes" }
+                    ),
+                    (None, Some(e)) => format!("error: {e}"),
+                    (None, None) => "unknown".into(),
+                };
+                let last = r
+                    .last_event
+                    .map(|e| format!(", last event: {} {}", e.event, e.path.unwrap_or_default()))
+                    .unwrap_or_default();
+                println!("{}  {drift}{last}", r.path.display());
+            }
+        }
+        GuardCmd::Install { revert } => {
+            let kind = service.context("guard install is not supported on this OS")?;
+            if cfg.repos.is_empty() {
+                bail!("no folders are guarded yet; run `execlock guard add <path>` first");
+            }
+            cfg.revert = revert;
+            cfg.save(&cfg_path)?;
+            let home = home_dir().context("cannot find your home directory")?;
+            let exe = guard::service::stable_exe(&std::env::current_exe()?);
+            let path = guard::service::install(kind, &exe, &home)?;
+            println!(
+                "Installed {} at {} (revert {}). It starts at login and is running now.",
+                kind.name(),
+                path.display(),
+                if revert { "on" } else { "off" }
+            );
+        }
+        GuardCmd::Uninstall => {
+            let kind = service.context("guard is not supported on this OS")?;
+            let home = home_dir().context("cannot find your home directory")?;
+            let path = guard::service::uninstall(kind, &home)?;
+            println!("Removed {}", path.display());
+        }
+        GuardCmd::Run => {
+            if cfg.repos.is_empty() {
+                // Exit cleanly: a service manager restarts only failures.
+                eprintln!("execlock: no folders are guarded; run `execlock guard add <path>`");
+                return Ok(ExitCode::SUCCESS);
+            }
+            let (roots, warnings) = guard::load_roots(&cfg);
+            for w in warnings {
+                eprintln!("execlock: skipping {w}");
+            }
+            if roots.is_empty() {
+                eprintln!("execlock: no guarded folder could be loaded");
+                return Ok(ExitCode::from(2));
+            }
+            watch::watch_roots(
+                roots,
+                reg,
+                WatchOptions {
+                    revert: cfg.revert,
+                    notify: true,
+                },
+            )?;
+        }
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 fn home_dir() -> Option<PathBuf> {
@@ -190,13 +518,48 @@ fn run(cli: Cli) -> Result<ExitCode> {
             target,
             json,
             fail_on,
+            since,
+            baseline,
+            write_baseline,
         } => {
             let ctx = resolve(&target)?;
-            let res = scan(&ctx.root, &reg)?;
+            let mut res = scan(&ctx.root, &reg)?;
+            if let Some(r) = &since {
+                let changed: std::collections::HashSet<String> =
+                    baseline::changed_paths(&ctx.root, r)?.into_iter().collect();
+                res.findings.retain(|f| changed.contains(&f.path));
+            }
+            if let Some(out) = &write_baseline {
+                let b = baseline::Baseline::from_findings(&res.findings);
+                fsutil::atomic_write(out, b.to_json().as_bytes(), false)
+                    .with_context(|| format!("writing {}", out.display()))?;
+                println!(
+                    "Recorded {} in {}",
+                    plural(b.findings.len(), "finding", "findings"),
+                    out.display()
+                );
+                return Ok(ExitCode::SUCCESS);
+            }
+            let mut suppressed = 0;
+            if let Some(path) = &baseline {
+                let text = fs::read_to_string(path)
+                    .with_context(|| format!("reading {}", path.display()))?;
+                let b = baseline::Baseline::parse(&text)
+                    .with_context(|| format!("parsing {}", path.display()))?;
+                let (kept, n) = baseline::filter(std::mem::take(&mut res.findings), &b);
+                res.findings = kept;
+                suppressed = n;
+            }
             if json {
                 println!("{}", serde_json::to_string_pretty(&res)?);
             } else {
                 print_scan(&res);
+                if suppressed > 0 {
+                    println!(
+                        "{} suppressed by baseline.",
+                        plural(suppressed, "finding", "findings")
+                    );
+                }
             }
             let failed = fail_on.is_some_and(|lvl| {
                 let min: Severity = lvl.into();
@@ -208,31 +571,63 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 ExitCode::SUCCESS
             })
         }
-        Cmd::Lock { target, sign } => {
-            let ctx = resolve(&target)?;
-            if ctx.lock_path.exists() && protect::is_protected(&ctx.lock_path).unwrap_or(false) {
-                bail!(
-                    "{} is protected; run `execlock unprotect` first",
-                    ctx.lock_path.display()
+        Cmd::Ci {
+            cmd:
+                CiCmd::Init {
+                    path,
+                    gitlab,
+                    write,
+                    force,
+                    pr,
+                },
+        } => {
+            let ctx = resolve(&Target {
+                path,
+                home: false,
+                lockfile: None,
+            })?;
+            let mut files = Vec::new();
+            if !ctx.lock_path.exists() {
+                write_lock(&ctx, &reg, None)?;
+                files.push("agent.lock".to_string());
+            }
+            if gitlab {
+                if write {
+                    let p = ci_init::write_gitlab(&ctx.root)?;
+                    println!("Added the execlock job to {}", display_rel(&ctx.root, &p));
+                    files.push(".gitlab-ci.yml".into());
+                } else {
+                    print!("{}", ci_init::gitlab_job(&ci_init::current_tag()));
+                    return Ok(ExitCode::SUCCESS);
+                }
+            } else {
+                let p = ci_init::write_workflow(&ctx.root, force)?;
+                println!("Wrote {}", display_rel(&ctx.root, &p));
+                files.push(ci_init::WORKFLOW_PATH.into());
+            }
+            if pr {
+                let url = ci_init::open_pr(&ctx.root, &files)?;
+                println!("Opened {url}");
+            } else {
+                println!(
+                    "Next: review agent.lock, then commit:\n  git add {}\n  git commit -m \"Add execlock CI check\"",
+                    files.join(" ")
                 );
             }
-            let res = scan(&ctx.root, &reg)?;
-            let store = Store::open(&ctx.root)?;
-            for f in &res.files {
-                if let Ok(bytes) = fs::read(ctx.root.join(&f.path)) {
-                    store.put(&bytes)?;
-                }
-            }
-            print_findings(&res.findings);
-            let entries = res.entry_count();
-            let files = res.files.len();
-            Lockfile::new(res.files).write(&ctx.lock_path)?;
-            println!(
-                "Locked {} across {} -> {}",
-                plural(entries, "auto-exec entry", "auto-exec entries"),
-                plural(files, "file", "files"),
-                ctx.lock_path.display()
-            );
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Lock {
+            target,
+            sign,
+            mcp_tools,
+            mcp_timeout,
+        } => {
+            let ctx = resolve(&target)?;
+            write_lock(
+                &ctx,
+                &reg,
+                mcp_tools.then(|| Duration::from_secs(mcp_timeout)),
+            )?;
             match sign {
                 Some(key) => {
                     let sig = signing::sign(&ctx.lock_path, &key)?;
@@ -255,11 +650,77 @@ fn run(cli: Cli) -> Result<ExitCode> {
             );
             Ok(ExitCode::SUCCESS)
         }
+        Cmd::Review { target, json } => {
+            let ctx = resolve(&target)?;
+            let Some(mut lock) = require_lock(&ctx)? else {
+                return Ok(ExitCode::from(2));
+            };
+            let pending = review::pending(&ctx.root, &reg, &lock)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&pending)?);
+                return Ok(ExitCode::SUCCESS);
+            }
+            if pending.is_empty() {
+                println!("Nothing to review: everything matches agent.lock.");
+                return Ok(ExitCode::SUCCESS);
+            }
+            use std::io::IsTerminal;
+            if !std::io::stdin().is_terminal() {
+                eprintln!(
+                    "execlock: review needs a terminal; use `execlock verify` or `execlock lock`"
+                );
+                return Ok(ExitCode::from(2));
+            }
+            if protect::is_protected(&ctx.lock_path).unwrap_or(false) {
+                bail!(
+                    "{} is protected; run `execlock unprotect` first",
+                    ctx.lock_path.display()
+                );
+            }
+            let store = Store::open(&ctx.root)?;
+            let stdin = std::io::stdin();
+            let summary = review::run_interactive(
+                &mut stdin.lock(),
+                &mut std::io::stdout(),
+                &ctx.root,
+                &mut lock,
+                &ctx.lock_path,
+                &store,
+                &pending,
+            )?;
+            if summary.lock_changed() {
+                lock.write(&ctx.lock_path)?;
+                let sig = signing::sig_path(&ctx.lock_path);
+                if sig.exists() {
+                    fs::remove_file(&sig)?;
+                    println!(
+                        "Removed stale {}; re-sign with `execlock lock --sign`.",
+                        sig.display()
+                    );
+                }
+                guard_hint(&ctx.root);
+            }
+            println!(
+                "Approved {}, restored {}, quarantined {}, skipped {}, left for hand edits {}, not changed {}.",
+                summary.approved,
+                summary.restored,
+                summary.quarantined,
+                summary.skipped,
+                summary.mixed,
+                summary.refused
+            );
+            if summary.lock_changed() {
+                println!("agent.lock updated. Review the diff, then commit it.");
+            }
+            Ok(ExitCode::SUCCESS)
+        }
         Cmd::Verify {
             target,
             frozen,
             sarif: sarif_out,
             allowed_signers,
+            mcp_tools,
+            mcp_timeout,
         } => {
             let ctx = resolve(&target)?;
             let Some((lock, lock_bytes)) = require_lock_bytes(&ctx)? else {
@@ -275,7 +736,39 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 }
             }
             let res = scan(&ctx.root, &reg)?;
-            let drifts = diff(&lock, &res.files);
+            let mut drifts = diff(&lock, &res.files);
+            let mut unchecked = 0;
+            if mcp_tools {
+                if lock.mcp_tools.is_empty() {
+                    println!(
+                        "note: agent.lock has no MCP tool pins; create them with `execlock lock --mcp-tools`."
+                    );
+                } else {
+                    let (sets, skipped) = mcp_pin::probe_files(
+                        &ctx.root,
+                        &reg,
+                        &res.files,
+                        Some(&lock),
+                        Duration::from_secs(mcp_timeout),
+                        &mut |s| eprintln!("execlock: starting MCP server {s}"),
+                    );
+                    print_skipped(&skipped);
+                    unchecked = skipped.len();
+                    // A pinned server that was skipped is not compared: keep its
+                    // pin out of the diff so it is not reported as removed tools.
+                    let compared: Vec<_> = lock
+                        .mcp_tools
+                        .iter()
+                        .filter(|t| {
+                            !skipped
+                                .iter()
+                                .any(|s| s.path == t.path && s.trigger == t.trigger)
+                        })
+                        .cloned()
+                        .collect();
+                    drifts.extend(mcp_pin::diff_tools(&compared, &sets));
+                }
+            }
             if let Some(path) = sarif_out {
                 fs::write(
                     &path,
@@ -284,13 +777,24 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 .with_context(|| format!("writing {}", path.display()))?;
             }
             print_findings(&res.findings);
+            let not_checked = if unchecked > 0 {
+                format!(
+                    "; {} not checked",
+                    plural(unchecked, "MCP server", "MCP servers")
+                )
+            } else {
+                String::new()
+            };
             if drifts.is_empty() {
                 println!(
-                    "OK: matches {} ({})",
+                    "OK: matches {} ({}{not_checked})",
                     display_rel(&ctx.root, &ctx.lock_path),
                     plural(lock.entry_count(), "entry", "entries")
                 );
                 return Ok(ExitCode::SUCCESS);
+            }
+            if unchecked > 0 {
+                println!("{}", not_checked.trim_start_matches("; "));
             }
             for d in &drifts {
                 println!(
@@ -332,11 +836,12 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 &reg,
                 &lock,
                 &ctx.lock_path,
-                &store,
+                store,
                 WatchOptions { revert, notify },
             )?;
             Ok(ExitCode::SUCCESS)
         }
+        Cmd::Guard { cmd } => guard_cmd(cmd, &reg),
         Cmd::Protect { target } => set_protection(&target, true),
         Cmd::Unprotect { target } => set_protection(&target, false),
         Cmd::Doctor => {
@@ -468,6 +973,17 @@ fn doctor() {
         Ok(prog) => line(true, "desktop notifications", &format!("via {prog}")),
         Err(why) => line(false, "desktop notifications", &why),
     }
+    match (guard::service::ServiceKind::current(), home_dir()) {
+        (Some(k), Some(h)) if guard::service::is_installed(k, &h) => {
+            line(true, "guard service", &format!("installed ({})", k.name()))
+        }
+        (Some(k), _) => line(
+            false,
+            "guard service",
+            &format!("not installed ({}; `execlock guard install`)", k.name()),
+        ),
+        _ => line(false, "guard service", "not supported on this OS"),
+    }
     match ssh_version() {
         Some((v, true)) => line(true, "lockfile signing", &format!("ssh-keygen ({v})")),
         Some((v, false)) => line(
@@ -534,17 +1050,23 @@ fn print_scan(res: &ScanResult) {
     let suspicious = res
         .findings
         .iter()
-        .filter(|f| f.rule.starts_with("suspicious/") && f.severity >= Severity::Medium)
+        .filter(|f| f.severity >= Severity::Medium)
         .count();
     if suspicious > 0 {
         println!(
             "{} at medium or high severity: review {} above.",
-            plural(suspicious, "suspicious finding", "suspicious findings"),
+            plural(suspicious, "finding", "findings"),
             if suspicious == 1 { "it" } else { "them" }
         );
     }
     if res.unreadable > 0 {
         println!("note: {} paths could not be read.", res.unreadable);
+    }
+}
+
+fn print_skipped(skipped: &[mcp_pin::Skipped]) {
+    for s in skipped {
+        println!("SKIPPED  {}  {}  {}", s.path, s.trigger, s.reason);
     }
 }
 

@@ -20,7 +20,9 @@ raises an alarm on ordinary configs.
 4. Every medium and high finding was read and classified by hand (below).
 
 Collected 2026-12-13. Re-scanned 2026-12-14 with the build that added
-`unpinned-package` (0.2.0); the numbers below are from that run. An earlier build printed some
+`unpinned-package` (0.2.0), and on 2026-12-17 with 0.3.0, which added the
+`config/*` checks; the numbers below are from the 0.3.0 run. The 0.2.0 findings
+are unchanged in it. An earlier build printed some
 notes twice (once per matching field); that was fixed before these numbers.
 
 ```sh
@@ -37,9 +39,9 @@ python3 -I evals/realworld/run.py evals/realworld/sample.tsv /tmp/execlock-rw \
 | Files sampled | 1,100 |
 | Files execlock recognised as an auto-exec surface | 796 |
 | Executable entries found | 1,570 |
-| Medium or high findings | 2 (in 2 repositories) |
-| Of those, true positives | 0 |
-| Low-severity notes | 169, plus 2 parse errors |
+| Medium or high findings, 0.2.0 rules | 2 (in 2 repositories), both false positives |
+| Medium findings, new 0.3.0 `config/*` rules | 13 (in 10 repositories), all accurate |
+| Low-severity notes | 173, plus 2 parse errors |
 | Scan time per repository, median / max | 6 ms / 7 ms |
 
 Scan time is the wall-clock time of one `execlock scan --json` process, including
@@ -67,6 +69,23 @@ case-insensitive, with a regression test and an eval case
 | `navikt/sif-brukerdialog` | `.github/hooks/copilot-hooks.json` | `destructive-delete` (high) | **False positive.** The hook *blocks* commands matching `rm -rf /` by grepping for that text; the pattern cannot tell a guard from the command. Kept as eval case [`known-fp-guard-hook`](../detect/known-fp-guard-hook). |
 | `awizemann/harness` | `.gemini/settings.json` | `script-in-config-dir` (medium) | **False positive.** A legitimate hook script kept directly in `.claude/`. This rule asks for review because worms drop payloads there; here the answer is "fine". Kept as [`known-fp-hook-script-in-claude-dir`](../detect/known-fp-hook-script-in-claude-dir). |
 
+### New in 0.3.0: config findings
+
+Every one was read by hand. All 13 describe a setting that is really there; none
+is malicious, and whether each is a problem depends on how the repository is used.
+
+| Rule | Findings | What they were |
+|---|---:|---|
+| `config/broad-permission` | 8 in 6 repositories | `bypassPermissions` as the default mode, `Bash(*)`-style allow rules, and Codex running with `approval_policy = "never"` and `danger-full-access` in a committed project config. |
+| `config/mcp-literal-secret` | 4 in 3 repositories | A 32-character hex API key in a Cursor `mcp.json`; two tokens in a deliberately vulnerable demo repository; a local server token in a Codex config. Repositories are not named here, and the values are not in `findings.tsv`. |
+| `config/mcp-remote-insecure` | 1 | A Gemini CLI MCP server at plain `http://` on a public IP address. |
+
+The first 0.3.0 run had false positives that were fixed before these numbers:
+placeholder values (`ANTHROPIC_API_KEY_HERE`, `mypassword`), a credentials *file
+path* (`GOOGLE_APPLICATION_CREDENTIALS`), and `http://0.0.0.0`. Each is now a unit
+test. `config/mcp-project-autostart` (low) appeared 4 times and
+`config/injection-phrase` 0 times; this sample has few instruction files.
+
 No sampled file contained a malicious payload, which is what you would expect of a
 best-match search: this sample measures noise, not detection. Detection is
 measured on the labelled cases in [`../detect`](../detect).
@@ -83,6 +102,7 @@ measured on the labelled cases in [`../detect`](../detect).
   `unpinned-npx`, found 91 of these in 63 files; all 63 are still reported. Common
   and worth knowing; never fails `--fail-on medium`.
 - `inline-interpreter` (9): `python -c` / `node -e` one-liners.
+- `mcp-project-autostart` (4): project MCP servers enabled without a prompt.
 - `parse-error` (2): both files are git symlinks (`.github/hooks/hooks.json ->
   ../../src/...`). The API returns a symlink's target as its content and `run.py`
   wrote that text as a regular file, so this is an artefact of the method, not of

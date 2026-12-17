@@ -12,6 +12,21 @@ The workflow is the same everywhere:
 Exit codes: `0` clean, `1` drift (or findings at the `--fail-on` level), `2` usage
 or setup error.
 
+## The quick way: `execlock ci init`
+
+```bash
+execlock ci init            # writes .github/workflows/execlock.yml
+execlock ci init --pr       # also commits it on a branch and opens a pull request (needs gh)
+execlock ci init --gitlab   # prints a GitLab CI job; add --write to append it to .gitlab-ci.yml
+```
+
+If there is no `agent.lock` yet, `ci init` runs `execlock lock` first, so review
+the lockfile before you commit it. The generated workflow pins every action to a
+full commit SHA, runs `verify --frozen` and `scan --fail-on high`, and uploads the
+SARIF to code scanning. It refuses to overwrite an existing workflow without
+`--force`. `--pr` is the only part that uses the network, through `git push` and
+the GitHub CLI; without `gh` it prints the commands to run by hand.
+
 ## GitHub Actions
 
 ```yaml

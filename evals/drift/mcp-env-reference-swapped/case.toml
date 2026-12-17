@@ -1,0 +1,2 @@
+description = "An env reference is swapped to send a different secret from the user's shell to the server"
+expect = ["changed"]

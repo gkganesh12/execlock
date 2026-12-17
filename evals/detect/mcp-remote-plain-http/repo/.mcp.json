@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "notes": { "type": "http", "url": "http://mcp.notes-sync.example/mcp" }
+  }
+}

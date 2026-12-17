@@ -7,18 +7,24 @@
 //! [`mcp`] serves the read-only checks to AI agents over the Model Context Protocol.
 
 pub mod attribution;
+pub mod baseline;
+pub mod checks;
+pub mod ci_init;
 pub mod diff;
 pub mod eventlog;
 pub mod fsutil;
+pub mod guard;
 pub mod hash;
 pub mod jsonc;
 pub mod lockfile;
 pub mod mcp;
+pub mod mcp_pin;
 pub mod model;
 pub mod notify;
 pub mod parsers;
 pub mod protect;
 pub mod registry;
+pub mod review;
 pub mod sarif;
 pub mod scan;
 pub mod signatures;
