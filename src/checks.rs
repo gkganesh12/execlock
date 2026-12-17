@@ -199,7 +199,22 @@ static SECRET_KEY: LazyLock<Regex> = LazyLock::new(|| {
 fn is_reference_or_placeholder(val: &str) -> bool {
     let t = val.trim();
     let lower = t.to_ascii_lowercase();
+    let all_caps_name = t
+        .bytes()
+        .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_');
+    // A file path (e.g. GOOGLE_APPLICATION_CREDENTIALS) names a secret file but
+    // is not itself a secret.
+    let path_like = !t.contains(' ')
+        && (t.starts_with('/')
+            || t.starts_with("~/")
+            || t.starts_with("./")
+            || t.contains('/')
+                && [".json", ".pem", ".key", ".p12"]
+                    .iter()
+                    .any(|x| lower.ends_with(x)));
     t.is_empty()
+        || all_caps_name
+        || path_like
         || t.contains("${")
         || t.starts_with('$')
         || t.contains("{env:")
@@ -211,6 +226,13 @@ fn is_reference_or_placeholder(val: &str) -> bool {
             "...",
             "placeholder",
             "example",
+            "password",
+            "dummy",
+            "fake",
+            "sample",
+            "abc-123",
+            "abc123",
+            "12345",
         ]
         .iter()
         .any(|p| lower.contains(p))
@@ -218,6 +240,7 @@ fn is_reference_or_placeholder(val: &str) -> bool {
 
 fn is_loopback(host: &str) -> bool {
     host == "localhost"
+        || host == "0.0.0.0"
         || host.starts_with("127.")
         || host == "[::1]"
         || host.ends_with(".localhost")
@@ -370,6 +393,7 @@ mod tests {
             "http://127.0.0.1:3000/mcp",
             "http://localhost:8080",
             "http://[::1]:9/x",
+            "http://0.0.0.0:8000/sse",
             "https://mcp.example.com",
         ] {
             let f = check_value(
@@ -386,14 +410,14 @@ mod tests {
         let f = check_value(
             ParserKind::McpJson,
             "m",
-            &json!({"mcpServers": {"gh": {"command": "x", "env": {"GITHUB_TOKEN": "ghp_abc123def456ghi789"}}}}),
+            &json!({"mcpServers": {"gh": {"command": "x", "env": {"GITHUB_TOKEN": "ghp_R7mK2pQ9xV4tL8wN3zB6"}}}}),
         );
         assert_eq!(rules(&f), [(LITERAL_SECRET, Severity::Medium)]);
         assert!(!f[0].message.contains("ghp_"));
         let f = check_value(
             ParserKind::McpJson,
             "m",
-            &json!({"servers": {"api": {"url": "https://x", "headers": {"Authorization": "Bearer sk-live-0123456789abcdef"}}}}),
+            &json!({"servers": {"api": {"url": "https://x", "headers": {"Authorization": "Bearer sk-live-9f8e7d6c5b4a3f2e"}}}}),
         );
         assert_eq!(rules(&f), [(LITERAL_SECRET, Severity::Medium)]);
     }
@@ -407,6 +431,13 @@ mod tests {
             "$TOKEN",
             "<your-token>",
             "YOUR_API_KEY_HERE",
+            "ANTHROPIC_API_KEY_HERE",
+            "OPENAI_API_KEY",
+            "mypassword",
+            "abc-123-def-456",
+            "dummy-token-value",
+            ".codex/service-account.json",
+            "/home/me/creds/gcp.json",
             "",
             "Bearer ${TOKEN}",
             "{env:TOKEN}",
