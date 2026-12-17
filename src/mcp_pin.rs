@@ -419,6 +419,9 @@ pub fn probe_http(url: &str, headers: &Map<String, Value>, timeout: Duration) ->
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(timeout))
         .http_status_as_error(false)
+        // Never follow a redirect: it could send the config's headers (tokens)
+        // to another host, or downgrade https to http.
+        .max_redirects(0)
         .build()
         .into();
     let mut rpc = HttpRpc {
