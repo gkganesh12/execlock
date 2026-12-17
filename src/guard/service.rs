@@ -258,6 +258,8 @@ pub fn stable_exe(exe: &Path) -> PathBuf {
 mod tests {
     use super::*;
 
+    // The log path is joined with the host's separator; LaunchAgents are macOS-only.
+    #[cfg(unix)]
     #[test]
     fn render_launch_agent_is_valid_plist_with_absolute_exe() {
         let t = render(
