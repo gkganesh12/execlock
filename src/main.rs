@@ -13,7 +13,7 @@ use execlock::scan::{ScanResult, scan};
 use execlock::store::Store;
 use execlock::watch::WatchOptions;
 use execlock::{
-    attribution, baseline, ci_init, fsutil, mcp, notify, protect, review, sarif, signatures,
+    attribution, baseline, ci_init, fsutil, guard, mcp, notify, protect, review, sarif, signatures,
     signing, watch,
 };
 
@@ -125,6 +125,11 @@ enum Cmd {
         #[arg(long, value_name = "FILE")]
         allowed_signers: Option<PathBuf>,
     },
+    /// Watch every locked folder on this machine from a background service
+    Guard {
+        #[command(subcommand)]
+        cmd: GuardCmd,
+    },
     /// Make approved surface files and agent.lock immutable, blocking writes before they happen
     Protect {
         #[command(flatten)]
@@ -164,6 +169,37 @@ enum CiCmd {
         #[arg(long, conflicts_with = "gitlab")]
         pr: bool,
     },
+}
+
+#[derive(Subcommand)]
+enum GuardCmd {
+    /// Add a folder with an agent.lock [default: current directory]
+    Add {
+        path: Option<PathBuf>,
+        /// Also add every folder under your home directory that has an agent.lock
+        #[arg(long)]
+        discover: bool,
+    },
+    /// Stop guarding a folder
+    Remove { path: PathBuf },
+    /// List guarded folders
+    List,
+    /// Show unapproved changes and the last event for each guarded folder
+    Status {
+        /// Print JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Start the guard at login (LaunchAgent, systemd user unit, or Task Scheduler)
+    Install {
+        /// Restore approved copies instead of only alerting
+        #[arg(long)]
+        revert: bool,
+    },
+    /// Stop the guard and remove it from login
+    Uninstall,
+    /// Run the guard in the foreground (what the service runs)
+    Run,
 }
 
 struct Ctx {
@@ -217,6 +253,144 @@ fn write_lock(ctx: &Ctx, reg: &Registry) -> Result<()> {
         ctx.lock_path.display()
     );
     Ok(())
+}
+
+fn guard_cmd(cmd: GuardCmd, reg: &Registry) -> Result<ExitCode> {
+    let cfg_path = guard::config_path()?;
+    let mut cfg = guard::GuardConfig::load(&cfg_path)?;
+    let service = guard::service::ServiceKind::current();
+    match cmd {
+        GuardCmd::Add { path, discover } => {
+            let mut added = Vec::new();
+            if discover {
+                let home = home_dir().context("cannot find your home directory")?;
+                for p in guard::discover(&home) {
+                    if guard::add(&mut cfg, &p)? {
+                        added.push(p);
+                    }
+                }
+            }
+            if path.is_some() || !discover {
+                let p = path.unwrap_or_else(|| PathBuf::from("."));
+                if guard::add(&mut cfg, &p)? {
+                    added.push(dunce::canonicalize(&p)?);
+                }
+            }
+            cfg.save(&cfg_path)?;
+            for p in &added {
+                println!("Guarding {}", p.display());
+            }
+            if added.is_empty() {
+                println!("Nothing new to guard.");
+            }
+            if service
+                .is_some_and(|k| home_dir().is_some_and(|h| guard::service::is_installed(k, &h)))
+            {
+                println!("Restart the guard to pick this up: execlock guard install");
+            } else {
+                println!("Start it at login with: execlock guard install");
+            }
+        }
+        GuardCmd::Remove { path } => {
+            if !guard::remove(&mut cfg, &path) {
+                bail!("{} is not guarded", path.display());
+            }
+            cfg.save(&cfg_path)?;
+            println!("Stopped guarding {}", path.display());
+        }
+        GuardCmd::List => {
+            if cfg.repos.is_empty() {
+                println!("No folders are guarded. Add one with: execlock guard add <path>");
+            }
+            for r in &cfg.repos {
+                println!("{}", r.display());
+            }
+        }
+        GuardCmd::Status { json } => {
+            let st = guard::status(&cfg, reg);
+            if json {
+                println!("{}", serde_json::to_string_pretty(&st)?);
+                return Ok(ExitCode::SUCCESS);
+            }
+            match (service, home_dir()) {
+                (Some(k), Some(h)) => println!(
+                    "Service: {} ({})",
+                    if guard::service::is_installed(k, &h) {
+                        "installed"
+                    } else {
+                        "not installed"
+                    },
+                    k.name()
+                ),
+                _ => println!("Service: not supported on this OS"),
+            }
+            if st.is_empty() {
+                println!("No folders are guarded.");
+            }
+            for r in st {
+                let drift = match (r.drift, &r.error) {
+                    (Some(0), _) => "clean".to_string(),
+                    (Some(n), _) => format!(
+                        "{n} unapproved {}",
+                        if n == 1 { "change" } else { "changes" }
+                    ),
+                    (None, Some(e)) => format!("error: {e}"),
+                    (None, None) => "unknown".into(),
+                };
+                let last = r
+                    .last_event
+                    .map(|e| format!(", last event: {} {}", e.event, e.path.unwrap_or_default()))
+                    .unwrap_or_default();
+                println!("{}  {drift}{last}", r.path.display());
+            }
+        }
+        GuardCmd::Install { revert } => {
+            let kind = service.context("guard install is not supported on this OS")?;
+            if cfg.repos.is_empty() {
+                bail!("no folders are guarded yet; run `execlock guard add <path>` first");
+            }
+            cfg.revert = revert;
+            cfg.save(&cfg_path)?;
+            let home = home_dir().context("cannot find your home directory")?;
+            let exe = dunce::canonicalize(std::env::current_exe()?)?;
+            let path = guard::service::install(kind, &exe, &home)?;
+            println!(
+                "Installed {} at {} (revert {}). It starts at login and is running now.",
+                kind.name(),
+                path.display(),
+                if revert { "on" } else { "off" }
+            );
+        }
+        GuardCmd::Uninstall => {
+            let kind = service.context("guard is not supported on this OS")?;
+            let home = home_dir().context("cannot find your home directory")?;
+            let path = guard::service::uninstall(kind, &home)?;
+            println!("Removed {}", path.display());
+        }
+        GuardCmd::Run => {
+            if cfg.repos.is_empty() {
+                eprintln!("execlock: no folders are guarded; run `execlock guard add <path>`");
+                return Ok(ExitCode::from(2));
+            }
+            let (roots, warnings) = guard::load_roots(&cfg);
+            for w in warnings {
+                eprintln!("execlock: skipping {w}");
+            }
+            if roots.is_empty() {
+                eprintln!("execlock: no guarded folder could be loaded");
+                return Ok(ExitCode::from(2));
+            }
+            watch::watch_roots(
+                roots,
+                reg,
+                WatchOptions {
+                    revert: cfg.revert,
+                    notify: true,
+                },
+            )?;
+        }
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 fn home_dir() -> Option<PathBuf> {
@@ -527,11 +701,12 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 &reg,
                 &lock,
                 &ctx.lock_path,
-                &store,
+                store,
                 WatchOptions { revert, notify },
             )?;
             Ok(ExitCode::SUCCESS)
         }
+        Cmd::Guard { cmd } => guard_cmd(cmd, &reg),
         Cmd::Protect { target } => set_protection(&target, true),
         Cmd::Unprotect { target } => set_protection(&target, false),
         Cmd::Doctor => {
@@ -662,6 +837,17 @@ fn doctor() {
     match notify::availability() {
         Ok(prog) => line(true, "desktop notifications", &format!("via {prog}")),
         Err(why) => line(false, "desktop notifications", &why),
+    }
+    match (guard::service::ServiceKind::current(), home_dir()) {
+        (Some(k), Some(h)) if guard::service::is_installed(k, &h) => {
+            line(true, "guard service", &format!("installed ({})", k.name()))
+        }
+        (Some(k), _) => line(
+            false,
+            "guard service",
+            &format!("not installed ({}; `execlock guard install`)", k.name()),
+        ),
+        _ => line(false, "guard service", "not supported on this OS"),
     }
     match ssh_version() {
         Some((v, true)) => line(true, "lockfile signing", &format!("ssh-keygen ({v})")),

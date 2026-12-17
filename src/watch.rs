@@ -26,7 +26,7 @@ use crate::store::Store;
 
 const DEBOUNCE: Duration = Duration::from_millis(300);
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct CheckOutcome {
     pub drifts: Vec<Drift>,
     /// What revert did, if anything (`reverted`, `quarantined`, `revert-failed: ...`).
@@ -155,38 +155,167 @@ fn candidates(root: &Path, lock: &Lockfile, abs: &Path) -> Vec<String> {
     out
 }
 
-/// Run until interrupted. Prints alerts to stderr and logs to `.execlock/events.jsonl`.
-pub fn run(
-    root: &Path,
+/// One watched folder: its approved lock (loaded once, never reloaded) and store.
+pub struct RootCtx {
+    pub root: PathBuf,
+    pub lock: Lockfile,
+    pub lock_path: PathBuf,
+    pub store: Store,
+}
+
+/// An alert from one batch of filesystem events.
+#[derive(Debug)]
+pub struct Alert {
+    pub root: PathBuf,
+    pub rel: String,
+    pub outcome: CheckOutcome,
+    pub writer: Option<String>,
+}
+
+/// The index of the root that owns `abs`: the longest root that contains it.
+fn owner(roots: &[RootCtx], abs: &Path) -> Option<usize> {
+    roots
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| abs.starts_with(&r.root))
+        .max_by_key(|(_, r)| r.root.as_os_str().len())
+        .map(|(i, _)| i)
+}
+
+/// Check every surface touched by `paths`, each against the root that owns it.
+/// Lockfile edits are reported, never accepted.
+pub fn process_paths(
+    roots: &[RootCtx],
     reg: &Registry,
-    lock: &Lockfile,
-    lock_path: &Path,
-    store: &Store,
+    paths: &BTreeSet<PathBuf>,
     opts: WatchOptions,
-) -> Result<()> {
-    let (tx, rx) = mpsc::channel::<notify::Result<notify::Event>>();
-    let mut watcher = notify::recommended_watcher(tx)?;
-    watcher.watch(root, RecursiveMode::Recursive)?;
-    let lock_rel = rel_string(root, lock_path);
-    let attributor = match attribution::availability()
-        .and_then(|_| Attributor::start(root).map_err(|e| format!("{e:#}")))
-    {
-        Ok(a) => {
-            eprintln!("execlock: process attribution on");
-            Some(a)
+    attributor: Option<&Attributor>,
+) -> Vec<Alert> {
+    let mut per_root: Vec<BTreeSet<String>> = vec![BTreeSet::new(); roots.len()];
+    for abs in paths {
+        if let Some(i) = owner(roots, abs) {
+            per_root[i].extend(candidates(&roots[i].root, &roots[i].lock, abs));
         }
-        Err(why) => {
-            eprintln!("execlock: process attribution off: {why}");
-            None
+    }
+    let mut alerts = Vec::new();
+    for (rc, rels) in roots.iter().zip(per_root) {
+        let lock_rel = rel_string(&rc.root, &rc.lock_path);
+        for rel in rels {
+            if rel == ".execlock" || rel.starts_with(".execlock/") || is_ignored_rel(reg, &rel) {
+                continue;
+            }
+            // A nested guarded folder owns its own files.
+            if owner(roots, &rc.root.join(&rel)).is_some_and(|i| roots[i].root != rc.root) {
+                continue;
+            }
+            if lock_rel.as_deref() == Some(rel.as_str()) {
+                eprintln!(
+                    "execlock: WARNING {} changed on disk; still enforcing the lock loaded at startup. Restart to accept it.",
+                    rc.root.join(&rel).display()
+                );
+                let _ = eventlog::append(
+                    rc.store.dir(),
+                    &json!({"event": "lockfile-modified", "path": rel}),
+                );
+                if opts.notify {
+                    desktop::send(
+                        "execlock: lockfile modified",
+                        &rc.root.join(&rel).display().to_string(),
+                    );
+                }
+                continue;
+            }
+            let writer = attribution::describe_writer(attributor, &rc.root.join(&rel));
+            match check_and_maybe_revert(
+                &rc.root,
+                reg,
+                &rc.lock,
+                &rc.store,
+                &rel,
+                opts.revert,
+                writer.as_deref(),
+            ) {
+                Ok(outcome) if !outcome.drifts.is_empty() || outcome.action.is_some() => alerts
+                    .push(Alert {
+                        root: rc.root.clone(),
+                        rel,
+                        outcome,
+                        writer,
+                    }),
+                Ok(_) => {}
+                Err(e) => eprintln!("execlock: error checking {rel}: {e:#}"),
+            }
+        }
+    }
+    alerts
+}
+
+fn report(a: &Alert, opts: WatchOptions, multi: bool) {
+    let shown = |p: &str| {
+        if multi {
+            a.root.join(p).display().to_string()
+        } else {
+            p.to_string()
         }
     };
-    eprintln!(
-        "execlock: watching {} ({} pinned entries, revert {})",
-        root.display(),
-        lock.entry_count(),
-        if opts.revert { "on" } else { "off" }
-    );
+    for d in &a.outcome.drifts {
+        eprintln!(
+            "execlock: ALERT {} {} {}: {}",
+            shown(&d.path),
+            d.kind.label(),
+            d.trigger,
+            d.detail
+        );
+        if opts.notify {
+            desktop::send(
+                "execlock: unapproved auto-exec change",
+                &format!("{} {} {}", shown(&d.path), d.kind.label(), d.trigger),
+            );
+        }
+    }
+    if !a.outcome.drifts.is_empty()
+        && let Some(w) = &a.writer
+    {
+        eprintln!("execlock:   written by {w}");
+    }
+    if let Some(act) = &a.outcome.action {
+        eprintln!("execlock: {}: {act}", shown(&a.rel));
+    }
+}
 
+/// Run until interrupted. Prints alerts to stderr and logs to each root's
+/// `.execlock/events.jsonl`. Process attribution is used with a single root only.
+pub fn watch_roots(roots: Vec<RootCtx>, reg: &Registry, opts: WatchOptions) -> Result<()> {
+    let (tx, rx) = mpsc::channel::<notify::Result<notify::Event>>();
+    let mut watcher = notify::recommended_watcher(tx)?;
+    for r in &roots {
+        watcher.watch(&r.root, RecursiveMode::Recursive)?;
+    }
+    let attributor = if roots.len() == 1 {
+        match attribution::availability()
+            .and_then(|_| Attributor::start(&roots[0].root).map_err(|e| format!("{e:#}")))
+        {
+            Ok(a) => {
+                eprintln!("execlock: process attribution on");
+                Some(a)
+            }
+            Err(why) => {
+                eprintln!("execlock: process attribution off: {why}");
+                None
+            }
+        }
+    } else {
+        None
+    };
+    for r in &roots {
+        eprintln!(
+            "execlock: watching {} ({} pinned entries, revert {})",
+            r.root.display(),
+            r.lock.entry_count(),
+            if opts.revert { "on" } else { "off" }
+        );
+    }
+    let multi = roots.len() > 1;
     while let Ok(first) = rx.recv() {
         let mut paths: BTreeSet<PathBuf> = BTreeSet::new();
         let mut collect = |ev: notify::Result<notify::Event>| {
@@ -198,68 +327,32 @@ pub fn run(
         while let Ok(ev) = rx.recv_timeout(DEBOUNCE) {
             collect(ev);
         }
-
-        let mut rels: BTreeSet<String> = BTreeSet::new();
-        for abs in &paths {
-            rels.extend(candidates(root, lock, abs));
-        }
-        for rel in rels {
-            if rel == ".execlock" || rel.starts_with(".execlock/") || is_ignored_rel(reg, &rel) {
-                continue;
-            }
-            if lock_rel.as_deref() == Some(rel.as_str()) {
-                eprintln!(
-                    "execlock: WARNING {rel} changed on disk; still enforcing the lock loaded at startup. Restart watch to accept it."
-                );
-                eventlog::append(
-                    store.dir(),
-                    &json!({"event": "lockfile-modified", "path": rel}),
-                )?;
-                if opts.notify {
-                    desktop::send("execlock: lockfile modified", &rel);
-                }
-                continue;
-            }
-            let writer = attribution::describe_writer(attributor.as_ref(), &root.join(&rel));
-            match check_and_maybe_revert(
-                root,
-                reg,
-                lock,
-                store,
-                &rel,
-                opts.revert,
-                writer.as_deref(),
-            ) {
-                Ok(outcome) => {
-                    for d in &outcome.drifts {
-                        eprintln!(
-                            "execlock: ALERT {} {} {}: {}",
-                            d.path,
-                            d.kind.label(),
-                            d.trigger,
-                            d.detail
-                        );
-                        if opts.notify {
-                            desktop::send(
-                                "execlock: unapproved auto-exec change",
-                                &format!("{} {} {}", d.path, d.kind.label(), d.trigger),
-                            );
-                        }
-                    }
-                    if !outcome.drifts.is_empty()
-                        && let Some(w) = &writer
-                    {
-                        eprintln!("execlock:   written by {w}");
-                    }
-                    if let Some(a) = outcome.action {
-                        eprintln!("execlock: {rel}: {a}");
-                    }
-                }
-                Err(e) => eprintln!("execlock: error checking {rel}: {e:#}"),
-            }
+        for a in process_paths(&roots, reg, &paths, opts, attributor.as_ref()) {
+            report(&a, opts, multi);
         }
     }
     Ok(())
+}
+
+/// Watch one root (the `execlock watch` command).
+pub fn run(
+    root: &Path,
+    reg: &Registry,
+    lock: &Lockfile,
+    lock_path: &Path,
+    store: Store,
+    opts: WatchOptions,
+) -> Result<()> {
+    watch_roots(
+        vec![RootCtx {
+            root: root.to_path_buf(),
+            lock: lock.clone(),
+            lock_path: lock_path.to_path_buf(),
+            store,
+        }],
+        reg,
+        opts,
+    )
 }
 
 #[cfg(test)]
@@ -350,5 +443,50 @@ mod tests {
         )
         .unwrap();
         assert!(out.drifts.is_empty() && out.action.is_none());
+    }
+
+    #[test]
+    fn process_paths_routes_events_to_owning_root() {
+        let (a, reg, lock_a, store_a) = setup();
+        let (b, _, lock_b, store_b) = setup();
+        let roots = vec![
+            RootCtx {
+                root: a.path().to_path_buf(),
+                lock: lock_a,
+                lock_path: a.path().join("agent.lock"),
+                store: store_a,
+            },
+            RootCtx {
+                root: b.path().to_path_buf(),
+                lock: lock_b,
+                lock_path: b.path().join("agent.lock"),
+                store: store_b,
+            },
+        ];
+        let settings_b = b.path().join(".claude/settings.json");
+        fs::write(&settings_b, WORM).unwrap();
+        let paths: BTreeSet<PathBuf> = [settings_b.clone()].into();
+        let alerts = process_paths(&roots, &reg, &paths, WatchOptions::default(), None);
+        assert_eq!(alerts.len(), 1);
+        assert_eq!(alerts[0].root, b.path());
+        assert_eq!(alerts[0].rel, ".claude/settings.json");
+        assert_eq!(alerts[0].outcome.drifts.len(), 1);
+        // Revert applies to the owning root's store.
+        let alerts = process_paths(
+            &roots,
+            &reg,
+            &paths,
+            WatchOptions {
+                revert: true,
+                notify: false,
+            },
+            None,
+        );
+        assert_eq!(alerts[0].outcome.action.as_deref(), Some("reverted"));
+        assert_eq!(fs::read_to_string(&settings_b).unwrap(), CLEAN);
+        // An event outside every root is ignored.
+        let other = tempfile::tempdir().unwrap();
+        let paths: BTreeSet<PathBuf> = [other.path().join("x")].into();
+        assert!(process_paths(&roots, &reg, &paths, WatchOptions::default(), None).is_empty());
     }
 }

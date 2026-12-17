@@ -453,3 +453,43 @@ fn pr_without_gh_prints_manual_steps() {
         .code(2)
         .stderr(predicate::str::contains("gh pr create"));
 }
+
+#[cfg(not(windows))]
+#[test]
+fn guard_add_list_status_remove() {
+    let cfg = tempfile::tempdir().unwrap();
+    let dir = clean_repo();
+    let g = |args: &[&str]| {
+        let mut c = bin();
+        c.arg("guard").args(args).env("XDG_CONFIG_HOME", cfg.path());
+        c
+    };
+    g(&["add"])
+        .arg(dir.path())
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("no agent.lock"));
+    lock(dir.path());
+    g(&["add"])
+        .arg(dir.path())
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Guarding"));
+    g(&["list"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(
+            dunce::canonicalize(dir.path()).unwrap().to_str().unwrap(),
+        ));
+    inject_worm(dir.path());
+    g(&["status"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("2 unapproved"));
+    g(&["remove"]).arg(dir.path()).assert().success();
+    g(&["list"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("No folders"));
+    g(&["run"]).assert().code(2);
+}

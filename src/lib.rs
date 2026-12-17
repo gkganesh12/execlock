@@ -13,6 +13,7 @@ pub mod ci_init;
 pub mod diff;
 pub mod eventlog;
 pub mod fsutil;
+pub mod guard;
 pub mod hash;
 pub mod jsonc;
 pub mod lockfile;
