@@ -6,6 +6,38 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-17
+
+### Added
+
+- `execlock review`: walk through unapproved changes and approve, reject or skip
+  each one. Approving updates `agent.lock` for that file; rejecting restores the
+  approved copy from `.execlock/` or, on a fresh clone, from the last commit that
+  changed `agent.lock` (only if it matches the recorded hash). Mixed decisions in
+  one file change nothing. `--json` lists pending changes without prompting.
+- `execlock ci init`: writes a SHA-pinned GitHub Actions workflow (verify, scan,
+  SARIF upload) or a GitLab job; `--pr` opens a pull request with `gh`.
+- `execlock guard`: watch every locked repository from one user-level background
+  service (LaunchAgent, systemd user unit or Task Scheduler), with desktop
+  notifications and optional revert. `add [--discover]`, `remove`, `list`,
+  `status`, `install [--revert]`, `uninstall`, `run`.
+- MCP tool pinning: `lock --mcp-tools` starts each MCP server (stdio, or HTTPS)
+  and pins a hash of every tool's name, description, schemas and annotations in a
+  new optional `[[mcp_tools]]` table; `verify --mcp-tools` reports changed, added
+  and removed tools as drift. Servers get a cleared environment plus the variables
+  their config names. Older execlock versions ignore the table.
+- Config checks: `config/broad-permission`, `config/mcp-remote-insecure`,
+  `config/mcp-literal-secret`, `config/mcp-project-autostart`,
+  `config/injection-phrase`, `config/symlinked-config`. See `docs/checks.md`.
+- `scan --since <ref>`, `--baseline <file>` and `--write-baseline <file>`.
+- `doctor` reports whether the guard service is installed.
+
+### Changed
+
+- A config file that is a symlink to a path outside the scanned folder is no longer
+  read; only the link target is pinned.
+- `scan`'s summary counts every medium or high finding, not only `suspicious/*`.
+
 ## [0.2.0] - 2026-12-14
 
 ### Added
@@ -72,6 +104,7 @@ All notable changes are listed here. The format follows
 - One finding per entry and rule (npx notes printed twice), snippets show the rest
   of the command, and findings print most severe first.
 
-[Unreleased]: https://github.com/gkganesh12/execlock/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/gkganesh12/execlock/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/gkganesh12/execlock/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/gkganesh12/execlock/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/gkganesh12/execlock/releases/tag/v0.1.0

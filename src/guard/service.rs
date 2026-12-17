@@ -193,9 +193,12 @@ pub fn install(kind: ServiceKind, exe: &Path, home: &Path) -> Result<PathBuf> {
         }
         ServiceKind::SystemdUser => {
             run_cmd(&["systemctl", "--user", "daemon-reload"])?;
-            run_cmd(&["systemctl", "--user", "enable", "--now", UNIT])?;
+            run_cmd(&["systemctl", "--user", "enable", UNIT])?;
+            // restart, not start: re-installing must reload the folder list.
+            run_cmd(&["systemctl", "--user", "restart", UNIT])?;
         }
         ServiceKind::TaskScheduler => {
+            let _ = run_cmd(&["schtasks", "/End", "/TN", TASK]);
             run_cmd(&["schtasks", "/Create", "/XML", &p, "/TN", TASK, "/F"])?;
             run_cmd(&["schtasks", "/Run", "/TN", TASK])?;
         }

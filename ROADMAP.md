@@ -8,6 +8,23 @@ surfaces for twelve agents and editors (see the README).
 Done in 0.2.0: `execlock mcp` (read-only checks for AI agents over MCP), a Homebrew
 tap, and notes for packages and images fetched without an exact version or digest.
 
+Done in 0.3.0: `review`, `ci init`, `guard`, MCP tool pinning, config checks
+(permissions, remote MCP over HTTP, literal secrets, autostart, injection phrases,
+symlinks), and `scan --since` / baselines.
+
+Planned next, as separate releases:
+
+- **0.4.0, score and fix:** `execlock score` (one explainable posture number with
+  its deductions, and a badge) and `execlock fix` (pin package versions, move
+  literal secrets to env references, narrow permissions), each fix verified by
+  re-parsing and re-scanning, and undone if it leaves the file worse.
+- **0.5.0, the rest of the supply chain:** `execlock secrets` (working tree,
+  staged changes and git history), `execlock deps` (OSV advisories, including
+  malicious-package reports, for lockfiles and the packages agents launch),
+  `execlock sbom` (CycloneDX plus an agent bill of materials), and
+  `execlock audit` to run them together. Measured against gitleaks and
+  osv-scanner on the same inputs.
+
 This file lists what is left, in rough priority order.
 
 ## Next

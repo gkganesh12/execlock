@@ -86,15 +86,19 @@ cargo install --locked --git https://github.com/gkganesh12/execlock
 
 ```bash
 execlock scan               # what will run automatically here, and does any of it look bad?
-execlock scan --home        # ...in every repo and user config under your home directory?
 execlock lock               # approve the current state -> agent.lock (commit it)
-execlock verify --frozen    # CI / pre-commit: exit 1 on any unapproved change
-execlock watch --revert     # live: restore approved files, quarantine the rest
+execlock ci init            # add a GitHub Actions check (or --gitlab) that fails on drift
+execlock review             # a change showed up: approve or reject it, entry by entry
+execlock guard add --discover && execlock guard install   # watch every locked repo, at login
 execlock doctor             # which features work on this machine
 ```
 
-`scan --fail-on high` exits 1 when a suspicious pattern is found.
-`verify --sarif out.sarif` writes SARIF 2.1.0 for GitHub code scanning.
+More: `scan --home` covers every repo and user config under your home directory;
+`verify --frozen` is the CI / pre-commit check (exit 1 on any unapproved change);
+`watch --revert` restores approved files live; `lock --mcp-tools` pins what each
+MCP server tells your agent. `scan --fail-on high` exits 1 on a high finding,
+`--baseline` and `--since origin/main` let an existing project adopt that
+gradually, and `verify --sarif out.sarif` writes SARIF 2.1.0 for code scanning.
 
 ### Suspicious patterns
 
@@ -181,7 +185,45 @@ Apple grants to approved developers.
 `watch --notify` also shows a desktop notification (macOS `osascript`, Linux
 `notify-send`).
 
+### Config checks
+
+Settings can be as dangerous as commands. `scan` reports `bypassPermissions` and
+`Bash(*)` allow rules, Codex running unsandboxed without approval, remote MCP
+servers over plain HTTP, secrets pasted literally into MCP server definitions (the
+message never contains the value), project MCP servers that start without a prompt,
+instruction files that say "ignore previous instructions" or hide comments for the
+agent, and configs symlinked to files outside the repository. Rules, severities and
+what is deliberately not reported: [docs/checks.md](docs/checks.md).
+
+## When something changes
+
+**Review it.** `execlock review` shows each unapproved change with its findings and
+asks: approve, reject, skip. Approving updates `agent.lock` for that file; rejecting
+restores the approved copy (from `.execlock/` or, on a fresh clone, from git, only
+if it matches the hash in `agent.lock`). A file with mixed decisions is left for
+you to edit, so the lockfile never records a rejected entry.
+[docs/review.md](docs/review.md)
+
+**Catch it outside pull requests.** `execlock guard` watches every repository you
+add from one background service (LaunchAgent, systemd user unit, or Task Scheduler;
+no admin rights) and sends a desktop notification the moment a hook, task or server
+changes, optionally restoring it. [docs/guard.md](docs/guard.md)
+
+**Pin what MCP servers say.** A server can change a tool's description, the text
+your model reads and follows, without any change to your config.
+`execlock lock --mcp-tools` starts each approved server and pins every tool's
+description and schema; `verify --mcp-tools` reports a changed, added or removed
+tool as drift. Opt-in, because it runs the servers. [docs/mcp-tools.md](docs/mcp-tools.md)
+
 ## Use it in CI and pre-commit
+
+```bash
+execlock ci init        # writes .github/workflows/execlock.yml (runs lock first if needed)
+execlock ci init --pr   # ...and opens a pull request with it, using the GitHub CLI
+```
+
+The workflow pins every action by commit, runs `verify --frozen` and
+`scan --fail-on high`, and uploads SARIF to code scanning. Or by hand:
 
 ```yaml
 # .github/workflows/execlock.yml (steps)
