@@ -21,6 +21,7 @@ pub mod notify;
 pub mod parsers;
 pub mod protect;
 pub mod registry;
+pub mod review;
 pub mod sarif;
 pub mod scan;
 pub mod signatures;

@@ -13,7 +13,7 @@ use execlock::scan::{ScanResult, scan};
 use execlock::store::Store;
 use execlock::watch::WatchOptions;
 use execlock::{
-    attribution, baseline, fsutil, mcp, notify, protect, sarif, signatures, signing, watch,
+    attribution, baseline, fsutil, mcp, notify, protect, review, sarif, signatures, signing, watch,
 };
 
 /// Pin and guard the files AI coding agents and IDEs execute automatically.
@@ -82,6 +82,14 @@ enum Cmd {
         /// Sign agent.lock with this SSH private key (writes agent.lock.sig)
         #[arg(long, value_name = "KEY")]
         sign: Option<PathBuf>,
+    },
+    /// Walk through unapproved changes and approve or reject each one
+    Review {
+        #[command(flatten)]
+        target: Target,
+        /// Print the pending changes as JSON instead of prompting
+        #[arg(long)]
+        json: bool,
     },
     /// Compare against agent.lock and report unapproved changes
     Verify {
@@ -299,6 +307,69 @@ fn run(cli: Cli) -> Result<ExitCode> {
             println!(
                 "Review it, then commit it. Local snapshots for revert are in .execlock/ (git-ignored)."
             );
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Review { target, json } => {
+            let ctx = resolve(&target)?;
+            let Some(mut lock) = require_lock(&ctx)? else {
+                return Ok(ExitCode::from(2));
+            };
+            let pending = review::pending(&ctx.root, &reg, &lock)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&pending)?);
+                return Ok(ExitCode::SUCCESS);
+            }
+            if pending.is_empty() {
+                println!("Nothing to review: everything matches agent.lock.");
+                return Ok(ExitCode::SUCCESS);
+            }
+            use std::io::IsTerminal;
+            if !std::io::stdin().is_terminal() {
+                eprintln!(
+                    "execlock: review needs a terminal; use `execlock verify` or `execlock lock`"
+                );
+                return Ok(ExitCode::from(2));
+            }
+            if protect::is_protected(&ctx.lock_path).unwrap_or(false) {
+                bail!(
+                    "{} is protected; run `execlock unprotect` first",
+                    ctx.lock_path.display()
+                );
+            }
+            let store = Store::open(&ctx.root)?;
+            let stdin = std::io::stdin();
+            let summary = review::run_interactive(
+                &mut stdin.lock(),
+                &mut std::io::stdout(),
+                &ctx.root,
+                &mut lock,
+                &ctx.lock_path,
+                &store,
+                &pending,
+            )?;
+            if summary.lock_changed() {
+                lock.write(&ctx.lock_path)?;
+                let sig = signing::sig_path(&ctx.lock_path);
+                if sig.exists() {
+                    fs::remove_file(&sig)?;
+                    println!(
+                        "Removed stale {}; re-sign with `execlock lock --sign`.",
+                        sig.display()
+                    );
+                }
+            }
+            println!(
+                "Approved {}, restored {}, quarantined {}, skipped {}, left for hand edits {}, not changed {}.",
+                summary.approved,
+                summary.restored,
+                summary.quarantined,
+                summary.skipped,
+                summary.mixed,
+                summary.refused
+            );
+            if summary.lock_changed() {
+                println!("agent.lock updated. Review the diff, then commit it.");
+            }
             Ok(ExitCode::SUCCESS)
         }
         Cmd::Verify {

@@ -35,6 +35,19 @@ impl Lockfile {
         self.files.iter().find(|f| f.path == path)
     }
 
+    /// Insert or replace the record for `rec.path`, keeping files sorted by path.
+    pub fn upsert(&mut self, rec: FileRecord) {
+        match self.files.binary_search_by(|f| f.path.cmp(&rec.path)) {
+            Ok(i) => self.files[i] = rec,
+            Err(i) => self.files.insert(i, rec),
+        }
+        self.generated_by = format!("execlock {}", env!("CARGO_PKG_VERSION"));
+    }
+
+    pub fn remove(&mut self, path: &str) {
+        self.files.retain(|f| f.path != path);
+    }
+
     pub fn entry_count(&self) -> usize {
         self.files.iter().map(|f| f.entries.len()).sum()
     }

@@ -377,3 +377,38 @@ fn since_limits_to_changed_files() {
         .collect();
     assert_eq!(paths, [".cursor/mcp.json"]);
 }
+
+#[test]
+fn review_without_tty_exits_2() {
+    let dir = clean_repo();
+    lock(dir.path());
+    inject_worm(dir.path());
+    bin()
+        .arg("review")
+        .arg(dir.path())
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("review needs a terminal"));
+}
+
+#[test]
+fn review_json_lists_pending() {
+    let dir = clean_repo();
+    lock(dir.path());
+    inject_worm(dir.path());
+    let out = bin()
+        .args(["review", "--json"])
+        .arg(dir.path())
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let paths: Vec<&str> = v
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["path"].as_str().unwrap())
+        .collect();
+    assert_eq!(paths, [".claude/settings.json", ".vscode/tasks.json"]);
+    assert_eq!(v[0]["drifts"][0]["kind"], "added");
+}
