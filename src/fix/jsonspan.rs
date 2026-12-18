@@ -296,12 +296,20 @@ pub fn remove_element(text: &str, path: &[Seg]) -> Option<String> {
             }
         }
         let e = it.comma.map_or(it.node.end, |c| c + 1);
-        cuts.push((s, e));
         if i > 0 {
             let c = items[i - 1].comma?;
-            if c < s {
-                cuts.push((c, c + 1));
+            if s == it.start && !text[c + 1..s].contains('\n') {
+                // Same line as the previous comma (`["a", "b"]`): take the comma and
+                // the space after it with the element.
+                cuts.push((c, e));
+            } else {
+                cuts.push((s, e));
+                if c < s {
+                    cuts.push((c, c + 1));
+                }
             }
+        } else {
+            cuts.push((s, e));
         }
     }
     cuts.sort_by_key(|c| std::cmp::Reverse(c.0));
@@ -332,6 +340,10 @@ mod tests {
     #[test]
     fn remove_middle_last_and_only_element() {
         let t = "{\"x\": [1, 2, 3]}";
+        assert_eq!(
+            remove_element(t, &[k("x"), Seg::Index(2)]).unwrap(),
+            "{\"x\": [1, 2]}"
+        );
         let mid = remove_element(t, &[k("x"), Seg::Index(1)]).unwrap();
         assert_eq!(
             jsonc::parse(&mid).unwrap(),
