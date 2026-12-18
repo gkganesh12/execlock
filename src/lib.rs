@@ -29,6 +29,7 @@ pub mod registry;
 pub mod review;
 pub mod sarif;
 pub mod scan;
+pub mod score;
 pub mod signatures;
 pub mod signing;
 pub mod store;

@@ -749,3 +749,34 @@ fn fix_online_unreachable_refuses() {
             .contains("@acme/srv@")
     );
 }
+
+#[test]
+fn score_json_and_badge() {
+    let dir = fixable_repo();
+    let badge = dir.path().join("badge.json");
+    let out = bin()
+        .args(["score", "--json", "--badge"])
+        .arg(&badge)
+        .arg(dir.path())
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let total: u64 = v["deductions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["points"].as_u64().unwrap())
+        .sum();
+    assert_eq!(v["value"].as_u64().unwrap(), 100 - total);
+    assert_eq!(v["weights_version"], 1);
+    let b: serde_json::Value = serde_json::from_str(&fs::read_to_string(&badge).unwrap()).unwrap();
+    assert_eq!(b["message"], format!("{}/100", v["value"]));
+    bin()
+        .arg("score")
+        .arg(dir.path())
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Agent surface score:"))
+        .stdout(predicate::str::contains("→ execlock lock"));
+}

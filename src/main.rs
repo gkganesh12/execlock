@@ -117,6 +117,17 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Score the agent attack surface from 0 to 100, with every point lost and how to win it back
+    Score {
+        #[command(flatten)]
+        target: Target,
+        /// Print machine-readable JSON
+        #[arg(long)]
+        json: bool,
+        /// Also write a shields.io endpoint badge to this file
+        #[arg(long, value_name = "FILE")]
+        badge: Option<PathBuf>,
+    },
     /// Set up execlock in CI
     Ci {
         #[command(subcommand)]
@@ -701,6 +712,41 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 },
             )
         }
+        Cmd::Score {
+            target,
+            json,
+            badge,
+        } => {
+            let ctx = resolve(&target)?;
+            let scope = if target.home {
+                execlock::score::Scope::Home
+            } else {
+                execlock::score::Scope::Repo
+            };
+            let s = execlock::score::score(&ctx.root, &reg, scope)?;
+            if let Some(path) = &badge {
+                let text = serde_json::to_string_pretty(&execlock::score::badge_json(&s))? + "\n";
+                std::fs::write(path, text)
+                    .with_context(|| format!("writing {}", path.display()))?;
+            }
+            if json {
+                println!("{}", serde_json::to_string_pretty(&s)?);
+            } else {
+                println!("Agent surface score: {}/100", s.value);
+                for d in &s.deductions {
+                    let fix = d
+                        .fix
+                        .as_deref()
+                        .map(|f| format!("  → {f}"))
+                        .unwrap_or_default();
+                    println!("  -{:<3} {}{fix}", d.points, d.what);
+                }
+                for n in &s.notes {
+                    println!("  note: {n}");
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
         Cmd::Review { target, json } => {
             let ctx = resolve(&target)?;
             let Some(mut lock) = require_lock(&ctx)? else {
@@ -897,6 +943,14 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Cmd::Unprotect { target } => set_protection(&target, false),
         Cmd::Doctor => {
             doctor();
+            if let Ok(here) = std::env::current_dir()
+                && let Ok(s) = execlock::score::score(&here, &reg, execlock::score::Scope::Repo)
+            {
+                println!(
+                    "  agent surface score here: {}/100 (`execlock score` for details)",
+                    s.value
+                );
+            }
             Ok(ExitCode::SUCCESS)
         }
         Cmd::Mcp { root } => {
