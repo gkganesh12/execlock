@@ -69,6 +69,21 @@ pub fn ensure_real_dir(dir: &Path) -> Result<()> {
 /// Atomically replace `path` with `bytes`, never following a symlink at `path`.
 /// `private` makes the file 0600 on Unix.
 pub fn atomic_write(path: &Path, bytes: &[u8], private: bool) -> Result<()> {
+    atomic_write_with(path, bytes, private, None)
+}
+
+/// Like `atomic_write`, but gives the new file `perms` before it replaces
+/// `path`, so it is never readable more widely than the file it replaces.
+pub fn atomic_write_keep_perms(path: &Path, bytes: &[u8], perms: &fs::Permissions) -> Result<()> {
+    atomic_write_with(path, bytes, true, Some(perms))
+}
+
+fn atomic_write_with(
+    path: &Path,
+    bytes: &[u8],
+    private: bool,
+    perms: Option<&fs::Permissions>,
+) -> Result<()> {
     static N: AtomicU64 = AtomicU64::new(0);
     let dir = path.parent().context("path has no parent")?;
     let name = path.file_name().context("path has no file name")?;
@@ -97,6 +112,10 @@ pub fn atomic_write(path: &Path, bytes: &[u8], private: bool) -> Result<()> {
         f.write_all(bytes)?;
         f.sync_all()?;
         drop(f);
+        if let Some(p) = perms {
+            fs::set_permissions(&tmp, p.clone())
+                .with_context(|| format!("setting permissions on {}", tmp.display()))?;
+        }
         fs::rename(&tmp, path).with_context(|| format!("replacing {}", path.display()))
     })();
     if result.is_err() {

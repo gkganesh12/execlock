@@ -6,6 +6,41 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-18
+
+### Added
+
+- `execlock score`: a 0-100 score for the agent attack surface made only of
+  listed deductions, each with the command that removes it. Weights are in
+  `src/score.toml` (version 1, printed as `weights_version` in `--json`).
+  `--home` scores user-level config; `--badge FILE` writes a shields.io endpoint
+  file; `doctor` prints the score of the current folder.
+- `execlock fix`: lists fixes as safe, needs-approval or manual, and changes
+  nothing by default. `--all` applies the safe fixes (pin `npx`, `pnpm dlx`,
+  `yarn dlx`, `bunx`, `uvx`, `uv tool run`, `pipx run`, `docker run` and
+  `podman run` packages to an exact version or image digest; create
+  `agent.lock`). `--id` applies one fix and asks first for those that change
+  behaviour (MCP autostart off, Claude Code `defaultMode` and `Bash(*)` allows,
+  Codex `approval_policy`, removing a hook or folder-open task with a high
+  finding); `--yes` skips the question. `--dry-run` prints unified diffs.
+- Versions come from `package-lock.json` or `uv.lock`, or with `--online` from
+  npm, PyPI, Docker Hub and GHCR (HTTPS only, no redirects, `--timeout`,
+  `EXECLOCK_REGISTRY_*` mirrors). A pin stays inside the npm range, dist-tag or
+  PEP 440 specifier the config asked for. A package name the registry does not
+  know is reported as such. URLs, paths, aliases and git sources are manual
+  steps and are never sent to a registry.
+- Each edit changes one value and keeps comments, key order and line endings
+  (JSONC and CRLF included). After writing, the file is re-parsed and re-scanned;
+  the edit is kept only if it parses, the targeted finding is gone and no new
+  medium or high finding appeared, otherwise the original is restored. Symlinked
+  and protected files are refused. The original is saved in `.execlock/store`
+  and its hash logged with `fix.apply`. `--dry-run` shows only the changed token,
+  redacted. Fix ids are derived from the fix, so a stale id never applies a
+  different fix.
+- Evidence: `evals/realworld/FIX.md`. On 94 public repositories, 146 of 160
+  unpinned packages were pinned and verified, 9 refused with a reason, 5 left as
+  manual steps, none rolled back.
+
 ## [0.3.0] - 2026-12-17
 
 ### Added
@@ -109,7 +144,8 @@ All notable changes are listed here. The format follows
 - One finding per entry and rule (npx notes printed twice), snippets show the rest
   of the command, and findings print most severe first.
 
-[Unreleased]: https://github.com/gkganesh12/execlock/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/gkganesh12/execlock/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/gkganesh12/execlock/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/gkganesh12/execlock/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/gkganesh12/execlock/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/gkganesh12/execlock/releases/tag/v0.1.0

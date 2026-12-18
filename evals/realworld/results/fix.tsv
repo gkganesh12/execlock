@@ -1,0 +1,156 @@
+repo	fix	outcome	spec_before	pinned_to	detail
+AlexW00/Zettel	.vscode/mcp.json#suspicious/unpinned-package#4c790700	FIXED	xcodebuildmcp@latest	xcodebuildmcp@2.7.0	pin `xcodebuildmcp` (mcp:XcodeBuildMCP) to an exact version
+AlexW00/Zettel	.vscode/mcp.json#suspicious/unpinned-package#ae377420	FIXED	@kimsungwhee/apple-docs-mcp	@kimsungwhee/apple-docs-mcp@1.0.26	pin `@kimsungwhee/apple-docs-mcp` (mcp:apple-docs) to an exact version
+AlexW00/Zettel	.vscode/mcp.json#suspicious/unpinned-package#d0a01e14	FIXED	@upstash/context7-mcp@latest	@upstash/context7-mcp@4.9.14	pin `@upstash/context7-mcp` (mcp:context7) to an exact version
+AmadeusITGroup/otter	.vscode/mcp.json#suspicious/unpinned-package#c931bb6e	FIXED	@angular/cli@^21.0.0	@angular/cli@21.2.34	pin `@angular/cli` (mcp:angular) to an exact version
+AmadeusITGroup/otter	.vscode/mcp.json#suspicious/unpinned-package#5135f516	FIXED	nx-mcp@~0.25.0	nx-mcp@0.25.4	pin `nx-mcp` (mcp:nx) to an exact version
+AmadeusITGroup/otter	.vscode/mcp.json#suspicious/unpinned-package#01338683	FIXED	@o3r/mcp@^14.0.0	@o3r/mcp@14.5.7	pin `@o3r/mcp` (mcp:o3r) to an exact version
+AmadeusITGroup/otter	.vscode/mcp.json#suspicious/unpinned-package#4c0d40c2	FIXED	@playwright/mcp@~0.0.70	@playwright/mcp@0.0.88	pin `@playwright/mcp` (mcp:playwright) to an exact version
+Beneficial-AI-Foundation/vericoding	.cursor/mcp.json#suspicious/unpinned-package#5ab224b8	FIXED	lean-lsp-mcp	lean-lsp-mcp@0.33.0	pin `lean-lsp-mcp` (mcp:lean-lsp) to an exact version
+Brainrot-Creations/plugins	.codex/config.toml#suspicious/unpinned-package#e7c3204b	FIXED	@brainrotcreations/socials	@brainrotcreations/socials@2.0.0	pin `@brainrotcreations/socials` (mcp:socials) to an exact version
+Cyronlee/TransFlow	.cursor/mcp.json#suspicious/unpinned-package#d4134516	FIXED	@kimsungwhee/apple-docs-mcp	@kimsungwhee/apple-docs-mcp@1.0.26	pin `@kimsungwhee/apple-docs-mcp` (mcp:apple-docs) to an exact version
+FriendsOfShopware/shopmon	.mcp.json#suspicious/unpinned-package#f0d20802	FIXED	shadcn-vue@latest	shadcn-vue@2.9.0	pin `shadcn-vue` (mcp:shadcn) to an exact version
+HLND2T/CS2_VibeSignatures	.codex/config.toml#suspicious/unpinned-package#74a02031	FIXED			pin `basic-memory` (mcp:basic-memory) to an exact version  (added `@1.1.0`)
+HYP3R00T/CelestialDocs	.vscode/mcp.json#suspicious/unpinned-package#0bf77684	FIXED	shadcn@latest	shadcn@4.24.1	pin `shadcn` (mcp:shadcn) to an exact version
+ImChong/Robotics_Notebooks	.gemini/settings.json#suspicious/unpinned-package#b8fa7091	FIXED	chrome-devtools-mcp@latest	chrome-devtools-mcp@1.17.0	pin `chrome-devtools-mcp` (mcp:chrome-devtools) to an exact version
+Intense-Visions/harness-engineering	.gemini/settings.json#suspicious/unpinned-package#d583d6f3	FIXED	@upstash/context7-mcp	@upstash/context7-mcp@4.9.14	pin `@upstash/context7-mcp` (mcp:context7) to an exact version
+Intense-Visions/harness-engineering	.gemini/settings.json#suspicious/unpinned-package#e24d8980	FIXED	exa-mcp-server	exa-mcp-server@3.5.2	pin `exa-mcp-server` (mcp:exa) to an exact version
+Intense-Visions/harness-engineering	.gemini/settings.json#suspicious/unpinned-package#51ecd77e	FIXED	@modelcontextprotocol/server-github	@modelcontextprotocol/server-github@2025.4.8	pin `@modelcontextprotocol/server-github` (mcp:github) to an exact version
+Intense-Visions/harness-engineering	.gemini/settings.json#suspicious/unpinned-package#922a3303	FIXED	@playwright/mcp	@playwright/mcp@0.0.88	pin `@playwright/mcp` (mcp:playwright) to an exact version
+JesusFilm/core	.cursor/mcp.json#suspicious/unpinned-package#6c03f9c5	FIXED	playwright	playwright@1.66.1	pin `playwright` (mcp:playwright-test) to an exact version
+Klimabevaegelsen/landbruget.dk	.cursor/mcp.json#suspicious/unpinned-package#192fb72a	FIXED	playwright-mcp	playwright-mcp@0.1.1	pin `playwright-mcp` (mcp:playwright) to an exact version
+OfficeDev/microsoft-365-agents-toolkit	.vscode/mcp.json#suspicious/unpinned-package#915cdab6	FIXED	@azure-devops/mcp	@azure-devops/mcp@2.11.1	pin `@azure-devops/mcp` (mcp:ado) to an exact version
+PageAI-Pro/vibe-coding-starter	.cursor/mcp.json#suspicious/unpinned-package#db1a7973	FIXED	@upstash/context7-mcp	@upstash/context7-mcp@4.9.14	pin `@upstash/context7-mcp` (mcp:Context7) to an exact version
+PageAI-Pro/vibe-coding-starter	.cursor/mcp.json#suspicious/unpinned-package#d0815b9e	FIXED	@playwright/mcp@latest	@playwright/mcp@0.0.88	pin `@playwright/mcp` (mcp:Playwright) to an exact version
+PerfLab-io/perfagent	.cursor/mcp.json#suspicious/unpinned-package#0e30d442	FIXED	@mastra/mcp-docs-server	@mastra/mcp-docs-server@1.4.3	pin `@mastra/mcp-docs-server` (mcp:mastra) to an exact version
+PlagueHO/genai-database-explorer	.vscode/mcp.json#suspicious/unpinned-package#d0a01e14	FIXED	@upstash/context7-mcp@latest	@upstash/context7-mcp@4.9.14	pin `@upstash/context7-mcp` (mcp:context7) to an exact version
+PlagueHO/genai-database-explorer	.vscode/mcp.json#suspicious/unpinned-package#89e9d89a	FIXED	@playwright/mcp@latest	@playwright/mcp@0.0.88	pin `@playwright/mcp` (mcp:playwright) to an exact version
+R0Wi-DEV/workflow_ocr	.mcp.json#suspicious/unpinned-package#40fa4348	FIXED	@playwright/mcp@latest	@playwright/mcp@0.0.88	pin `@playwright/mcp` (mcp:playwright) to an exact version
+RajwanYair/WoodworkingShop	.vscode/mcp.json#suspicious/unpinned-package#1495b315	FIXED	@upstash/context7-mcp	@upstash/context7-mcp@4.9.14	pin `@upstash/context7-mcp` (mcp:context7) to an exact version
+RajwanYair/WoodworkingShop	.vscode/mcp.json#suspicious/unpinned-package#d79615f4	FIXED	@modelcontextprotocol/server-filesystem	@modelcontextprotocol/server-filesystem@2.4.3	pin `@modelcontextprotocol/server-filesystem` (mcp:filesystem) to an exact version
+RajwanYair/WoodworkingShop	.vscode/mcp.json#suspicious/unpinned-package#6750d2af	FIXED	@modelcontextprotocol/server-memory	@modelcontextprotocol/server-memory@2.2.3	pin `@modelcontextprotocol/server-memory` (mcp:memory) to an exact version
+RajwanYair/WoodworkingShop	.vscode/mcp.json#suspicious/unpinned-package#89e9d89a	FIXED	@playwright/mcp@latest	@playwright/mcp@0.0.88	pin `@playwright/mcp` (mcp:playwright) to an exact version
+RajwanYair/WoodworkingShop	.vscode/mcp.json#suspicious/unpinned-package#5ad47ddb	FIXED	@modelcontextprotocol/server-sequential-thinking	@modelcontextprotocol/server-sequential-thinking@2.2.1	pin `@modelcontextprotocol/server-sequential-thinking` (mcp:sequentialthinking) to an exact version
+RicoSuter/Namotion.Interceptor	.codex/config.toml#suspicious/unpinned-package#50ad4cc3	FIXED	mcp-remote	mcp-remote@0.19.0	pin `mcp-remote` (mcp:homeblaze) to an exact version
+Rugved1652/vayu-ui	.cursor/mcp.json#suspicious/unpinned-package#e14d4626	FIXED	vayu-ui-mcp	vayu-ui-mcp@1.0.8	pin `vayu-ui-mcp` (mcp:vayu-ui) to an exact version
+SonicGarden/sgcop	.claude/settings.json#suspicious/unpinned-package#9525341b	FIXED	@aki77/claude-on-edit	@aki77/claude-on-edit@0.8.0	pin `@aki77/claude-on-edit` (hooks.PostToolUse[Write|Edit|MultiEdit]) to an exact version
+SoraLabsOSS/ui	.cursor/mcp.json#suspicious/unpinned-package#9a2e2681	FIXED	motion-ai	motion-ai@14.5.0	pin `motion-ai` (mcp:motion) to an exact version
+SoraLabsOSS/ui	.cursor/mcp.json#suspicious/unpinned-package#2b2e1493	FIXED	shadcn@latest	shadcn@4.24.1	pin `shadcn` (mcp:shadcn) to an exact version
+TiddlyWiki/MultiWikiServer	.vscode/mcp.json#suspicious/unpinned-package#20708d4e	FIXED	@mdui/mcp	@mdui/mcp@2.1.5	pin `@mdui/mcp` (mcp:mdui) to an exact version
+VasiHemanth/grok-build-plugin	.gemini/settings.json#suspicious/unpinned-package#bfa64d4a	FIXED	grok-build-x-search-mcp	grok-build-x-search-mcp@0.1.3	pin `grok-build-x-search-mcp` (mcp:grok) to an exact version
+YoshiiRyo1/document-templates-for-aws	.mcp.json#suspicious/unpinned-package#5ae9c7d6	FIXED	fastmcp	fastmcp@4.2.10	pin `fastmcp` (mcp:aws-knowledge) to an exact version
+YoshiiRyo1/document-templates-for-aws	.mcp.json#suspicious/unpinned-package#f70aba86	FIXED	awslabs.document-loader-mcp-server@latest	awslabs.document-loader-mcp-server@1.0.29	pin `awslabs.document-loader-mcp-server` (mcp:document-loader) to an exact version
+ZhangShenao/harness9	.codex/config.toml#suspicious/unpinned-package#5c4a87ca	FIXED	@upstash/context7-mcp	@upstash/context7-mcp@4.9.14	pin `@upstash/context7-mcp` (mcp:context7) to an exact version
+abbesm0hamed/paydusa	.codex/config.toml#suspicious/unpinned-package#5c4a87ca	FIXED	@upstash/context7-mcp	@upstash/context7-mcp@4.9.14	pin `@upstash/context7-mcp` (mcp:context7) to an exact version
+abbesm0hamed/paydusa	.codex/config.toml#suspicious/unpinned-package#4986d09a	FIXED	next-devtools-mcp@latest	next-devtools-mcp@0.4.2	pin `next-devtools-mcp` (mcp:next-devtools) to an exact version
+abbesm0hamed/paydusa	.codex/config.toml#suspicious/unpinned-package#a40b33c4	FIXED	shadcn@latest	shadcn@4.24.1	pin `shadcn` (mcp:shadcn) to an exact version
+agreaves-ms/hve-ado-scaffold	.vscode/mcp.json#suspicious/unpinned-package#915cdab6	FIXED	@azure-devops/mcp	@azure-devops/mcp@2.11.1	pin `@azure-devops/mcp` (mcp:ado) to an exact version
+agreaves-ms/hve-ado-scaffold	.vscode/mcp.json#suspicious/unpinned-package#89e9d89a	FIXED	@playwright/mcp@latest	@playwright/mcp@0.0.88	pin `@playwright/mcp` (mcp:playwright) to an exact version
+amitsingh-007/bypass-links	.codex/config.toml#suspicious/unpinned-package#b81f7853	FIXED	firebase-tools@latest	firebase-tools@16.0.1	pin `firebase-tools` (mcp:firebase_rtdb) to an exact version
+assafkip/kipi-system	.codex/config.toml#suspicious/unpinned-package#ad356d57	FIXED	@playwright/mcp@latest	@playwright/mcp@0.0.88	pin `@playwright/mcp` (mcp:playwright) to an exact version
+assafkip/kipi-system	.codex/config.toml#suspicious/unpinned-package#7d5dd97f	FIXED	reddit-no-auth-mcp-server	reddit-no-auth-mcp-server@0.2.1	pin `reddit-no-auth-mcp-server` (mcp:reddit) to an exact version
+aws-samples/sample-Agentic-Ai-Data-Operations	.codex/config.toml#suspicious/unpinned-package#a07eccec	FIXED	awslabs-cloudtrail-mcp-server	awslabs-cloudtrail-mcp-server@0.1.2	pin `awslabs-cloudtrail-mcp-server` (mcp:cloudtrail) to an exact version
+aws-samples/sample-Agentic-Ai-Data-Operations	.codex/config.toml#suspicious/unpinned-package#1fa930cb	FIXED	awslabs-iam-mcp-server	awslabs-iam-mcp-server@1.1.5	pin `awslabs-iam-mcp-server` (mcp:iam) to an exact version
+bitfoundation/bit-templates-playground	.cursor/mcp.json#suspicious/unpinned-package#fe6ee1a1	FIXED	@playwright/mcp@latest	@playwright/mcp@0.0.88	pin `@playwright/mcp` (mcp:playwright) to an exact version
+bitovi/convey	.vscode/mcp.json#suspicious/unpinned-package#89e9d89a	FIXED	@playwright/mcp@latest	@playwright/mcp@0.0.88	pin `@playwright/mcp` (mcp:playwright) to an exact version
+blueprintui/blueprintui	.cursor/mcp.json#suspicious/unpinned-package#61c5533e	FIXED	chrome-devtools-mcp@latest	chrome-devtools-mcp@1.17.0	pin `chrome-devtools-mcp` (mcp:chrome-devtools) to an exact version
+bybren-llc/safe-agentic-workflow	.cursor/mcp.json#suspicious/unpinned-package#6a219206	REFUSED			`@anthropic/confluence-mcp-server` does not exist on the registry; check the name (anyone could publish it later)
+bybren-llc/safe-agentic-workflow	.cursor/mcp.json#suspicious/unpinned-package#2c5014b0	REFUSED			`@anthropic/linear-mcp-server` does not exist on the registry; check the name (anyone could publish it later)
+chinnammadevi-cmp/KitchenTools	.VSCode/mcp.json#suspicious/unpinned-package#974b45dd	FIXED	@playwright/mcp@latest	@playwright/mcp@0.0.88	pin `@playwright/mcp` (mcp:playwright) to an exact version
+chrisreddington/turn-based-game-mcp	.vscode/mcp.json#suspicious/unpinned-package#89e9d89a	FIXED	@playwright/mcp@latest	@playwright/mcp@0.0.88	pin `@playwright/mcp` (mcp:playwright) to an exact version
+codeApe-7/ai-agent-workflowGroup	.codex/config.toml#suspicious/unpinned-package#6e7c31c0	FIXED	@upstash/context7-mcp@latest	@upstash/context7-mcp@4.9.14	pin `@upstash/context7-mcp` (mcp:context7) to an exact version
+codeApe-7/ai-agent-workflowGroup	.codex/config.toml#suspicious/unpinned-package#eb2b7d0e	FIXED	@modelcontextprotocol/server-github	@modelcontextprotocol/server-github@2025.4.8	pin `@modelcontextprotocol/server-github` (mcp:github) to an exact version
+codeApe-7/ai-agent-workflowGroup	.codex/config.toml#suspicious/unpinned-package#abdc597d	FIXED	@modelcontextprotocol/server-memory	@modelcontextprotocol/server-memory@2.2.3	pin `@modelcontextprotocol/server-memory` (mcp:memory) to an exact version
+codeApe-7/ai-agent-workflowGroup	.codex/config.toml#suspicious/unpinned-package#e8bb21df	FIXED	@modelcontextprotocol/server-sequential-thinking	@modelcontextprotocol/server-sequential-thinking@2.2.1	pin `@modelcontextprotocol/server-sequential-thinking` (mcp:sequential-thinking) to an exact version
+contextbridge/planbridge	.codex/config.toml#suspicious/unpinned-package#b98bfb9b	FIXED	chrome-devtools-mcp@latest	chrome-devtools-mcp@1.17.0	pin `chrome-devtools-mcp` (mcp:chrome-devtools) to an exact version
+dcwangmit01/amazon-invoice-downloader	.cursor/mcp.json#suspicious/unpinned-package#d0815b9e	FIXED	@playwright/mcp@latest	@playwright/mcp@0.0.88	pin `@playwright/mcp` (mcp:Playwright) to an exact version
+divinevideo/divine-mobile	.codex/config.toml#suspicious/unpinned-package#9c37e62e	FIXED	@nostrbook/mcp@latest	@nostrbook/mcp@0.7.0	pin `@nostrbook/mcp` (mcp:nostr) to an exact version
+doggy8088/ask-page-extension	.gemini/settings.json#suspicious/unpinned-package#d583d6f3	FIXED	@upstash/context7-mcp	@upstash/context7-mcp@4.9.14	pin `@upstash/context7-mcp` (mcp:context7) to an exact version
+doggy8088/cpusage	.gemini/settings.json#suspicious/unpinned-package#d583d6f3	FIXED	@upstash/context7-mcp	@upstash/context7-mcp@4.9.14	pin `@upstash/context7-mcp` (mcp:context7) to an exact version
+doggy8088/gemini-init	.gemini/settings.json#suspicious/unpinned-package#d583d6f3	FIXED	@upstash/context7-mcp	@upstash/context7-mcp@4.9.14	pin `@upstash/context7-mcp` (mcp:context7) to an exact version
+dutradotdev/mcp-portal-transparencia	.cursor/mcp.json#suspicious/unpinned-package#9bb25c37	FIXED	mcp-portal-transparencia-brasil	mcp-portal-transparencia-brasil@1.0.5	pin `mcp-portal-transparencia-brasil` (mcp:portal-transparencia) to an exact version
+dutradotdev/mcp-portal-transparencia	.cursor/mcp.json#suspicious/unpinned-package#f1f14fe1	REFUSED			`task-master-ai` appears 3 times in .cursor/mcp.json; pin it by hand
+felipebarcelospro/igniter-js	.cursor/mcp.json#suspicious/unpinned-package#aa11f904	FIXED	mcp-remote	mcp-remote@0.19.0	pin `mcp-remote` (mcp:ai-elements) to an exact version
+felipebarcelospro/igniter-js	.cursor/mcp.json#suspicious/unpinned-package#5e3c9b8a	FIXED	@playwright/mcp@latest	@playwright/mcp@0.0.88	pin `@playwright/mcp` (mcp:browser) to an exact version
+felipebarcelospro/igniter-js	.cursor/mcp.json#suspicious/unpinned-package#f3ba0b9f	FIXED	next-devtools-mcp@latest	next-devtools-mcp@0.4.2	pin `next-devtools-mcp` (mcp:next-devtools) to an exact version
+felipebarcelospro/igniter-js	.cursor/mcp.json#suspicious/unpinned-package#2b2e1493	FIXED	shadcn@latest	shadcn@4.24.1	pin `shadcn` (mcp:shadcn) to an exact version
+felixtrz/brushspace	.codex/config.toml#suspicious/unpinned-package#cdeb82c2	FIXED	@meta-quest/hzdb	@meta-quest/hzdb@1.12.1	pin `@meta-quest/hzdb` (mcp:hzdb) to an exact version
+gbvillarinho/termcn	.codex/config.toml#suspicious/unpinned-package#b98bfb9b	FIXED	chrome-devtools-mcp@latest	chrome-devtools-mcp@1.17.0	pin `chrome-devtools-mcp` (mcp:chrome-devtools) to an exact version
+gbvillarinho/termcn	.codex/config.toml#suspicious/unpinned-package#ad356d57	FIXED	@playwright/mcp@latest	@playwright/mcp@0.0.88	pin `@playwright/mcp` (mcp:playwright) to an exact version
+gbvillarinho/termcn	.codex/config.toml#suspicious/unpinned-package#a40b33c4	FIXED	shadcn@latest	shadcn@4.24.1	pin `shadcn` (mcp:shadcn) to an exact version
+gracefullight/docusaurus-plugins	.cursor/mcp.json#suspicious/unpinned-package#61c5533e	FIXED	chrome-devtools-mcp@latest	chrome-devtools-mcp@1.17.0	pin `chrome-devtools-mcp` (mcp:chrome-devtools) to an exact version
+gracefullight/docusaurus-plugins	.cursor/mcp.json#suspicious/unpinned-package#9354c337	FIXED	@upstash/context7-mcp@latest	@upstash/context7-mcp@4.9.14	pin `@upstash/context7-mcp` (mcp:context7) to an exact version
+hexlet-codebattle/codebattle	.codex/config.toml#suspicious/unpinned-package#a05a30b6	FIXED	@modelcontextprotocol/server-postgres	@modelcontextprotocol/server-postgres@0.6.2	pin `@modelcontextprotocol/server-postgres` (mcp:postgres) to an exact version
+itai-gendler/pdd-kit	.codex/config.toml#suspicious/unpinned-package#388df2b9	FIXED	chrome-devtools-mcp@latest	chrome-devtools-mcp@1.17.0	pin `chrome-devtools-mcp` (mcp:chrome_devtools) to an exact version
+jabrena/plinth	.codex/config.toml#suspicious/unpinned-package#9bcc9f36	FIXED	latest	latest@sha256:a1084ed274919cb3a26bc28813256b5a3d89f7725539d3d490f4467c766d2ee7	pin `ghcr.io/oraios/serena` (mcp:serena) to a digest
+jghiringhelli/codeseeker	.vscode/mcp.json#suspicious/unpinned-package#ab8bf52e	REFUSED			`codeseeker` appears 2 times in .vscode/mcp.json; pin it by hand
+jmix-framework/jmix-crm	.codex/config.toml#suspicious/unpinned-package#ad356d57	FIXED	@playwright/mcp@latest	@playwright/mcp@0.0.88	pin `@playwright/mcp` (mcp:playwright) to an exact version
+johnlindquist/script-generator	.cursor/mcp.json#suspicious/unpinned-package#61c5533e	FIXED	chrome-devtools-mcp@latest	chrome-devtools-mcp@1.17.0	pin `chrome-devtools-mcp` (mcp:chrome-devtools) to an exact version
+jordanhubbard/nanolang	.codex/config.toml#suspicious/unpinned-package#eccea8b4	FIXED	@codemcp/workflows@latest	@codemcp/workflows@6.25.0	pin `@codemcp/workflows` (mcp:responsible-vibe-mcp) to an exact version
+kargnas/laravel-ai-translator	.cursor/mcp.json#suspicious/unpinned-package#802a2073	FIXED	@smithery/cli@latest	@smithery/cli@4.11.1	pin `@smithery/cli` (mcp:@smithery-ai-server-sequential-thinking) to an exact version
+kargnas/laravel-ai-translator	.cursor/mcp.json#suspicious/unpinned-package#b18711b4	FIXED	mcp-server-git	mcp-server-git@2026.12.11	pin `mcp-server-git` (mcp:git) to an exact version
+koumoul-dev/vuetify-jsonschema-form	.mcp.json#suspicious/unpinned-package#36b44dce	REFUSED			`chrome-devtools-mcp@latest` appears 2 times in .mcp.json; pin it by hand
+kubev2v/forklift-console-plugin	.codex/config.toml#suspicious/unpinned-package#c3ecc42d	FIXED	@patternfly/patternfly-mcp@latest	@patternfly/patternfly-mcp@2.8.0	pin `@patternfly/patternfly-mcp` (mcp:patternfly-mcp) to an exact version
+kubev2v/forklift-console-plugin	.codex/config.toml#suspicious/unpinned-package#ad356d57	FIXED	@playwright/mcp@latest	@playwright/mcp@0.0.88	pin `@playwright/mcp` (mcp:playwright) to an exact version
+lekhmanrus/ngx-multiple-dates	.cursor/mcp.json#suspicious/unpinned-package#945456ca	FIXED	@modelcontextprotocol/server-filesystem	@modelcontextprotocol/server-filesystem@2.4.3	pin `@modelcontextprotocol/server-filesystem` (mcp:filesystem) to an exact version
+lekhmanrus/ngx-multiple-dates	.cursor/mcp.json#suspicious/unpinned-package#3332940d	FIXED	ghcr.io/github/github-mcp-server	ghcr.io/github/github-mcp-server@sha256:7eae7f2c66ead4304e5695676cdcb17469fbf3ea…	pin `ghcr.io/github/github-mcp-server` (mcp:github) to a digest
+lekhmanrus/ngx-multiple-dates	.cursor/mcp.json#suspicious/unpinned-package#493b919b	REFUSED			`mcp-mcp` appears 2 times in .cursor/mcp.json; pin it by hand
+mdrakiburrahman/spark-sandbox	.vscode/mcp.json#suspicious/unpinned-package#adf26943	FIXED	dbt-mcp	dbt-mcp@2.10.4	pin `dbt-mcp` (mcp:dbt) to an exact version
+meta-quest/webxr-first-steps	.vscode/mcp.json#suspicious/unpinned-package#f37330d3	FIXED	@meta-quest/metavr	@meta-quest/metavr@1.12.1	pin `@meta-quest/metavr` (mcp:metavr) to an exact version
+microsoft/GHCP-Lab	.vscode/mcp.json#suspicious/unpinned-package#6b7d6b51	FIXED	ts-node	ts-node@10.9.2	pin `ts-node` (mcp:alert-mcp-ts) to an exact version
+midt-bg/sigma	.codex/config.toml#suspicious/unpinned-package#ad356d57	FIXED	@playwright/mcp@latest	@playwright/mcp@0.0.88	pin `@playwright/mcp` (mcp:playwright) to an exact version
+moonwell-fi/moonwell-contracts-v2	.mcp.json#suspicious/unpinned-package#1f8ee347	FIXED	@upstash/context7-mcp@latest	@upstash/context7-mcp@4.9.14	pin `@upstash/context7-mcp` (mcp:context7) to an exact version
+moonwell-fi/moonwell-contracts-v2	.mcp.json#suspicious/unpinned-package#a198dccb	FIXED	@mcpdotdirect/evm-mcp-server	@mcpdotdirect/evm-mcp-server@3.0.0	pin `@mcpdotdirect/evm-mcp-server` (mcp:evm-rpc) to an exact version
+muyen/vibe-to-prod	.mcp.json#suspicious/unpinned-package#0eace75b	FIXED	@upstash/context7-mcp	@upstash/context7-mcp@4.9.14	pin `@upstash/context7-mcp` (mcp:context7) to an exact version
+muyen/vibe-to-prod	.mcp.json#suspicious/unpinned-package#25739066	FIXED	@modelcontextprotocol/server-github	@modelcontextprotocol/server-github@2025.4.8	pin `@modelcontextprotocol/server-github` (mcp:github) to an exact version
+muyen/vibe-to-prod	.mcp.json#suspicious/unpinned-package#5c2b40c1	FIXED	@modelcontextprotocol/server-memory	@modelcontextprotocol/server-memory@2.2.3	pin `@modelcontextprotocol/server-memory` (mcp:memory) to an exact version
+muyen/vibe-to-prod	.mcp.json#suspicious/unpinned-package#eac1ccb0	FIXED	@notionhq/notion-mcp-server	@notionhq/notion-mcp-server@2.6.2	pin `@notionhq/notion-mcp-server` (mcp:notion) to an exact version
+muyen/vibe-to-prod	.mcp.json#suspicious/unpinned-package#5df9bc5d	FIXED	@pulumi/mcp-server	@pulumi/mcp-server@0.2.0	pin `@pulumi/mcp-server` (mcp:pulumi) to an exact version
+myysophia/cli-agent	.cursor/mcp.json#suspicious/unpinned-package#ef3ec6ae	FIXED	mcp-aktools	mcp-aktools@0.1.15	pin `mcp-aktools` (mcp:aktools) to an exact version
+myysophia/cli-agent	.cursor/mcp.json#suspicious/unpinned-package#b90a1a40	FIXED	mcp-notify	mcp-notify@0.1.11	pin `mcp-notify` (mcp:notify) to an exact version
+myysophia/cli-agent	.cursor/mcp.json#suspicious/unpinned-package#fe6ee1a1	FIXED	@playwright/mcp@latest	@playwright/mcp@0.0.88	pin `@playwright/mcp` (mcp:playwright) to an exact version
+nanotaboada/Dotnet.Samples.AspNetCore.WebApi	.vscode/mcp.json#suspicious/unpinned-package#77acdd22	FIXED	ghcr.io/github/github-mcp-server	ghcr.io/github/github-mcp-server@sha256:7eae7f2c66ead4304e5695676cdcb17469fbf3ea…	pin `ghcr.io/github/github-mcp-server` (mcp:github) to a digest
+nicepkg/vsync	.codex/config.toml#suspicious/unpinned-package#2ce4f3ae	FIXED	codex-mcp-server	codex-mcp-server@1.4.10	pin `codex-mcp-server` (mcp:codex-cli) to an exact version
+nicepkg/vsync	.codex/config.toml#suspicious/unpinned-package#5c4a87ca	FIXED	@upstash/context7-mcp	@upstash/context7-mcp@4.9.14	pin `@upstash/context7-mcp` (mcp:context7) to an exact version
+on-panda/on-panda	.codex/config.toml#suspicious/unpinned-package#388df2b9	FIXED	chrome-devtools-mcp@latest	chrome-devtools-mcp@1.17.0	pin `chrome-devtools-mcp` (mcp:chrome_devtools) to an exact version
+on-panda/on-panda	.codex/config.toml#suspicious/unpinned-package#ad356d57	FIXED	@playwright/mcp@latest	@playwright/mcp@0.0.88	pin `@playwright/mcp` (mcp:playwright) to an exact version
+paulpreibisch/AgentVibes	.codex/config.toml#suspicious/unpinned-package#31c2a9c2	FIXED	agentvibes	agentvibes@5.15.2	pin `agentvibes` (mcp:agentvibes) to an exact version
+pierceboggan/coloring-book	.vscode/mcp.json#suspicious/unpinned-package#14460f74	FIXED	xcodebuildmcp@beta	xcodebuildmcp@2.5.0-beta.1	pin `xcodebuildmcp` (mcp:XcodeBuildMCP) to an exact version
+pierceboggan/coloring-book	.vscode/mcp.json#suspicious/unpinned-package#16823fd5	FIXED	chrome-devtools-mcp@latest	chrome-devtools-mcp@1.17.0	pin `chrome-devtools-mcp` (mcp:chrome-devtools) to an exact version
+pierceboggan/coloring-book	.vscode/mcp.json#suspicious/unpinned-package#89e9d89a	FIXED	@playwright/mcp@latest	@playwright/mcp@0.0.88	pin `@playwright/mcp` (mcp:playwright) to an exact version
+proyecto26/projectx	.cursor/mcp.json#suspicious/unpinned-package#61c5533e	FIXED	chrome-devtools-mcp@latest	chrome-devtools-mcp@1.17.0	pin `chrome-devtools-mcp` (mcp:chrome-devtools) to an exact version
+proyecto26/projectx	.cursor/mcp.json#suspicious/unpinned-package#9354c337	FIXED	@upstash/context7-mcp@latest	@upstash/context7-mcp@4.9.14	pin `@upstash/context7-mcp` (mcp:context7) to an exact version
+proyecto26/projectx	.cursor/mcp.json#suspicious/unpinned-package#fe6ee1a1	FIXED	@playwright/mcp@latest	@playwright/mcp@0.0.88	pin `@playwright/mcp` (mcp:playwright) to an exact version
+proyecto26/projectx	.cursor/mcp.json#suspicious/unpinned-package#c2e29b01	FIXED	@modelcontextprotocol/server-postgres	@modelcontextprotocol/server-postgres@0.6.2	pin `@modelcontextprotocol/server-postgres` (mcp:postgres) to an exact version
+proyecto26/projectx	.cursor/mcp.json#suspicious/unpinned-package#0d1befac	FIXED	@stripe/mcp@latest	@stripe/mcp@0.3.4	pin `@stripe/mcp` (mcp:stripe) to an exact version
+radicalkjax/Athena	.vscode/mcp.json#suspicious/unpinned-package#6b661b6e	FIXED	mcp/fetch	mcp/fetch@sha256:1a7a0996a565a0b8ca5c41b42830d4e5f334d33f851596bbd9debb2beedb22d…	pin `mcp/fetch` (mcp:fetch) to a digest
+radicalkjax/Athena	.vscode/mcp.json#suspicious/unpinned-package#ce1c6d11	FIXED	mcp/git	mcp/git@sha256:ad6af958e79466a14b895891e772fdda28fdc12c06fff4a70637b66773303a2c	pin `mcp/git` (mcp:git) to a digest
+radicalkjax/Athena	.vscode/mcp.json#suspicious/unpinned-package#993d01f8	REFUSED			registry answered HTTP 401 for https://registry-1.docker.io/v2/mcp/github-mcp-server/manifests/latest
+radicalkjax/Athena	.vscode/mcp.json#suspicious/unpinned-package#6f81198b	FIXED	mcp/kubernetes	mcp/kubernetes@sha256:5ffbf7f0a8aa7a58dfcf8d34807fd42a9cd7d88d88a5de88f472edfc31…	pin `mcp/kubernetes` (mcp:kubernetes) to a digest
+radicalkjax/Athena	.vscode/mcp.json#suspicious/unpinned-package#d1110f5b	FIXED	mcp/memory	mcp/memory@sha256:db0c2db07a44b6797eba7a832b1bda142ffc899588aae82c92780cbb225240…	pin `mcp/memory` (mcp:memory) to a digest
+radicalkjax/Athena	.vscode/mcp.json#suspicious/unpinned-package#ff034e3d	FIXED	mcp/openapi-schema	mcp/openapi-schema@sha256:5da1c1870748cc3c7d9baa25549fa716a7d9dd24dbb78b73396cb2…	pin `mcp/openapi-schema` (mcp:openapi-schema) to a digest
+radicalkjax/Athena	.vscode/mcp.json#suspicious/unpinned-package#73dc9811	FIXED	mcp/perplexity-ask	mcp/perplexity-ask@sha256:7816f45a6f266ad30a21d96c69749f88dd15552c0d1db0ce387041…	pin `mcp/perplexity-ask` (mcp:perplexity-ask) to a digest
+radicalkjax/Athena	.vscode/mcp.json#suspicious/unpinned-package#ef9d855f	FIXED	mcp/playwright	mcp/playwright@sha256:8771dc4666e7c11440bfc6a0c6b00480e9a15b8891b45f29a52d7d995f…	pin `mcp/playwright` (mcp:playwright) to a digest
+radicalkjax/Athena	.vscode/mcp.json#suspicious/unpinned-package#58b78dd6	FIXED	mcp/pulumi	mcp/pulumi@sha256:06ba14e1f542b18d843834974b93c140a5a6b9e3afe68f5b4defc5898bcebf…	pin `mcp/pulumi` (mcp:pulumi) to a digest
+radicalkjax/Athena	.vscode/mcp.json#suspicious/unpinned-package#9df121ea	FIXED	mcp/sequentialthinking	mcp/sequentialthinking@sha256:cd3174b2ecf37738654cf7671fb1b719a225c40a78274817da…	pin `mcp/sequentialthinking` (mcp:sequentialthinking) to a digest
+raffertyuy/github-copilot-prompts	.mcp.json#suspicious/unpinned-package#0eace75b	FIXED	@upstash/context7-mcp	@upstash/context7-mcp@4.9.14	pin `@upstash/context7-mcp` (mcp:context7) to an exact version
+raffertyuy/github-copilot-prompts	.mcp.json#suspicious/unpinned-package#40fa4348	FIXED	@playwright/mcp@latest	@playwright/mcp@0.0.88	pin `@playwright/mcp` (mcp:playwright) to an exact version
+raminr77/raminr77.github.io	.vscode/mcp.json#suspicious/unpinned-package#aad23e69	FIXED	next-devtools-mcp@latest	next-devtools-mcp@0.4.2	pin `next-devtools-mcp` (mcp:next-devtools) to an exact version
+riccorohl/trading-journal	.cursor/mcp.json#suspicious/unpinned-package#0268f685	FIXED	@pimzino/spec-workflow-mcp@latest	@pimzino/spec-workflow-mcp@2.2.5	pin `@pimzino/spec-workflow-mcp` (mcp:spec-workflow) to an exact version
+s00d/nuxt-i18n-micro	.cursor/mcp.json#suspicious/unpinned-package#61c5533e	FIXED	chrome-devtools-mcp@latest	chrome-devtools-mcp@1.17.0	pin `chrome-devtools-mcp` (mcp:chrome-devtools) to an exact version
+s00d/nuxt-i18n-micro	.cursor/mcp.json#suspicious/unpinned-package#fe6ee1a1	FIXED	@playwright/mcp@latest	@playwright/mcp@0.0.88	pin `@playwright/mcp` (mcp:playwright) to an exact version
+safedep/pinner-mcp	.vscode/mcp.json#suspicious/unpinned-package#93a57c2c	REFUSED			registry answered HTTP 401 for https://registry-1.docker.io/v2/library/pinner-mcp/manifests/local
+safedep/xbom	.cursor/mcp.json#suspicious/unpinned-package#514c9079	FIXED	latest	latest@sha256:69c91039f360b48ef37920fcd9c68a2ddff6f9713b502346b1992f6aaf4e2023	pin `ghcr.io/safedep/pinner-mcp` (mcp:pinner-mcp-stdio-server) to a digest
+sfc-gh-dflippo/snowflake-dbt-demo	.cursor/mcp.json#suspicious/unpinned-package#3e8563a0	FIXED	@playwright/mcp	@playwright/mcp@0.0.88	pin `@playwright/mcp` (mcp:playwright) to an exact version
+shanraisshan/gemini-cli-best-practice	.gemini/settings.json#suspicious/unpinned-package#d583d6f3	FIXED	@upstash/context7-mcp	@upstash/context7-mcp@4.9.14	pin `@upstash/context7-mcp` (mcp:context7) to an exact version
+shanraisshan/gemini-cli-best-practice	.gemini/settings.json#suspicious/unpinned-package#922a3303	FIXED	@playwright/mcp	@playwright/mcp@0.0.88	pin `@playwright/mcp` (mcp:playwright) to an exact version
+shigurenimo/swimmy	.vscode/mcp.json#suspicious/unpinned-package#0bf77684	FIXED	shadcn@latest	shadcn@4.24.1	pin `shadcn` (mcp:shadcn) to an exact version
+sky-map-team/stardroid	.gemini/settings.json#suspicious/unpinned-package#1ec89f08	FIXED	@mobilenext/mobile-mcp@latest	@mobilenext/mobile-mcp@1.0.23	pin `@mobilenext/mobile-mcp` (mcp:mobile) to an exact version
+tkubica12/gh-copilot-demo	.vscode/mcp.json#suspicious/unpinned-package#6962c14d	FIXED	@azure/mcp@latest	@azure/mcp@4.0.0-beta.14	pin `@azure/mcp` (mcp:Azure MCP Server) to an exact version
+tkubica12/gh-copilot-demo	.vscode/mcp.json#suspicious/unpinned-package#ba1d08a8	FIXED	mcp-server-kubernetes	mcp-server-kubernetes@4.2.5	pin `mcp-server-kubernetes` (mcp:kubernetes) to an exact version
+tobilg/caddy-duckdb-module	.mcp.json#suspicious/unpinned-package#40fa4348	FIXED	@playwright/mcp@latest	@playwright/mcp@0.0.88	pin `@playwright/mcp` (mcp:playwright) to an exact version
+usestring/string-ai-mcp	.vscode/mcp.json#suspicious/unpinned-package#3ee10522	FIXED	@usestring/mcp	@usestring/mcp@1.6.0	pin `@usestring/mcp` (mcp:string) to an exact version
+vtex/openapi-schemas	.cursor/mcp.json#suspicious/unpinned-package#9906e920	REFUSED			`@context7/mcp-server` does not exist on the registry; check the name (anyone could publish it later)
+wanghsinche/vibe-trading	.gemini/settings.json#suspicious/unpinned-package#d27f4a40	FIXED	@antv/mcp-server-chart	@antv/mcp-server-chart@0.9.10	pin `@antv/mcp-server-chart` (mcp:chart-mcp) to an exact version
+wiki3-ai/agent-client-kernel	.codex/config.toml#suspicious/unpinned-package#db83ff97	FIXED	jupyter-mcp-server@latest	jupyter-mcp-server@2.2.7	pin `jupyter-mcp-server` (mcp:jupyter) to an exact version
+wispbit-ai/wispbit	.cursor/mcp.json#suspicious/unpinned-package#0cfeba8a	FIXED	@wispbit/cli@latest	@wispbit/cli@2.0.29	pin `@wispbit/cli` (mcp:wispbit) to an exact version

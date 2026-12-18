@@ -1,0 +1,18 @@
+# How `execlock score` counts. Every point lost is one of these, listed in the
+# output with what to run. Changing a weight changes the score, so the version
+# goes up with any change and is printed in JSON output.
+version = 1
+
+no_lock = 10          # nothing is pinned, so nothing can drift
+drift = 10            # files differ from agent.lock
+no_ci_verify = 3      # no CI job runs `execlock verify`
+project_autostart = 3 # project MCP servers start without a prompt
+
+[per_finding]
+high = { each = 15, cap = 45 }
+suspicious_medium = { each = 8, cap = 24 }
+broad_permission = { each = 5, cap = 10 }
+literal_secret = { each = 8, cap = 16 }
+remote_insecure = { each = 5, cap = 10 }
+other_medium = { each = 5, cap = 10 }
+unpinned_package = { each = 2, cap = 10 }
