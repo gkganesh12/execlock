@@ -192,6 +192,35 @@ pub fn render_deps(findings: &[crate::deps::osv::DepFinding]) -> Value {
     })
 }
 
+/// One SARIF file for `execlock audit`: a run per part, each with its own
+/// automation id (GitHub code scanning keeps them as separate categories).
+pub fn render_audit(
+    drifts: &[Drift],
+    findings: &[Finding],
+    secrets: Option<&[crate::secrets::SecretFinding]>,
+    deps: Option<&[crate::deps::osv::DepFinding]>,
+) -> Value {
+    let mut runs = Vec::new();
+    let mut add = |doc: Value, id: &str| {
+        if let Some(mut run) = doc["runs"].get(0).cloned() {
+            run["automationDetails"] = json!({ "id": id });
+            runs.push(run);
+        }
+    };
+    add(render(drifts, findings), "execlock/scan/");
+    if let Some(s) = secrets {
+        add(render_secrets(s), "execlock/secrets/");
+    }
+    if let Some(d) = deps {
+        add(render_deps(d), "execlock/deps/");
+    }
+    json!({
+        "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+        "version": "2.1.0",
+        "runs": runs,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

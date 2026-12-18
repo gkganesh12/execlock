@@ -771,7 +771,7 @@ fn score_json_and_badge() {
         .map(|d| d["points"].as_u64().unwrap())
         .sum();
     assert_eq!(v["value"].as_u64().unwrap(), 100 - total);
-    assert_eq!(v["weights_version"], 1);
+    assert_eq!(v["weights_version"], 2);
     let b: serde_json::Value = serde_json::from_str(&fs::read_to_string(&badge).unwrap()).unwrap();
     assert_eq!(b["message"], format!("{}/100", v["value"]));
     bin()
@@ -1185,5 +1185,135 @@ fn sbom_cli_writes_cyclonedx() {
         first,
         fs::read_to_string(&out).unwrap(),
         "same input and SOURCE_DATE_EPOCH: same bytes"
+    );
+}
+
+// ---- execlock audit ----
+
+fn audit_project() -> (TempDir, TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    npm_lock(dir.path());
+    write(
+        dir.path(),
+        ".mcp.json",
+        r#"{"mcpServers": {"x": {"command": "npx", "args": ["-y", "some-srv"]}}}"#,
+    );
+    write(dir.path(), "deploy.env", &format!("TOKEN={}\n", fake_gh(9)));
+    let db = tempfile::tempdir().unwrap();
+    write(
+        db.path(),
+        "npm/GHSA-l.json",
+        r#"{"id": "GHSA-l", "summary": "Prototype pollution", "affected": [{"package": {"ecosystem": "npm", "name": "lodash"}, "ranges": [{"type": "SEMVER", "events": [{"introduced": "0"}, {"fixed": "4.17.21"}]}]}]}"#,
+    );
+    (dir, db)
+}
+
+#[test]
+fn audit_runs_all_sections() {
+    let (dir, db) = audit_project();
+    let out = bin()
+        .args(["audit", "--offline", "--db"])
+        .arg(db.path())
+        .arg(dir.path())
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    for section in [
+        "Auto-run files",
+        "agent.lock",
+        "Secrets",
+        "Dependencies",
+        "Score",
+    ] {
+        assert!(text.contains(section), "missing {section}: {text}");
+    }
+    assert!(text.contains("no agent.lock"), "{text}");
+    assert!(
+        text.contains("deploy.env:1") && text.contains("GHSA-l") && text.contains("/100"),
+        "{text}"
+    );
+    assert!(!text.contains(&fake_gh(9)[4..]), "{text}");
+    let j = bin()
+        .args(["audit", "--offline", "--json", "--db"])
+        .arg(db.path())
+        .arg(dir.path())
+        .output()
+        .unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&j.stdout).unwrap();
+    assert!(
+        v["scan"]["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["rule"] == "suspicious/unpinned-package")
+    );
+    assert!(v["verify"].is_null());
+    assert_eq!(v["secrets"][0]["rule"], "github-token");
+    assert_eq!(v["deps"]["findings"][0]["advisories"][0]["id"], "GHSA-l");
+    let score = v["score"]["value"].as_u64().unwrap();
+    assert!(score < 100);
+    assert!(
+        v["score"]["deductions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["what"].as_str().unwrap().contains("dependency advisor"))
+    );
+}
+
+#[test]
+fn audit_sarif_has_runs_per_part() {
+    let (dir, db) = audit_project();
+    let sarif = dir.path().join("audit.sarif");
+    bin()
+        .args(["audit", "--offline", "--db"])
+        .arg(db.path())
+        .arg("--sarif")
+        .arg(&sarif)
+        .arg(dir.path())
+        .assert()
+        .code(1);
+    let v: serde_json::Value = serde_json::from_str(&fs::read_to_string(&sarif).unwrap()).unwrap();
+    let runs = v["runs"].as_array().unwrap();
+    let ids: Vec<&str> = runs
+        .iter()
+        .map(|r| r["automationDetails"]["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        ids,
+        ["execlock/scan/", "execlock/secrets/", "execlock/deps/"]
+    );
+    assert!(
+        runs.iter()
+            .all(|r| !r["results"].as_array().unwrap().is_empty())
+    );
+    assert!(
+        !fs::read_to_string(&sarif)
+            .unwrap()
+            .contains(&fake_gh(9)[4..])
+    );
+}
+
+#[test]
+fn audit_offline_without_db_says_so() {
+    let (dir, _) = audit_project();
+    let empty = tempfile::tempdir().unwrap();
+    let out = bin()
+        .args(["audit", "--offline", "--db"])
+        .arg(empty.path())
+        .arg(dir.path())
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    // The other parts still run; the audit is incomplete, so it is not a pass.
+    assert_eq!(out.status.code(), Some(2), "{text}");
+    assert!(
+        text.contains("Secrets") && text.contains("deploy.env:1"),
+        "{text}"
+    );
+    assert!(
+        text.contains("not checked") && text.contains("update-db"),
+        "{text}"
     );
 }

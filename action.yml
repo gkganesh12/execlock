@@ -1,9 +1,17 @@
 name: execlock verify
-description: Fail the build when files that AI coding agents run automatically differ from agent.lock.
+description: Fail the build when files that AI coding agents run automatically differ from agent.lock, or (mode audit) also on committed secrets and vulnerable dependencies.
 branding:
   icon: lock
   color: gray-dark
 inputs:
+  mode:
+    description: >-
+      verify (agent.lock drift only, offline) or audit (also findings, committed
+      secrets and dependency advisories from OSV, which needs network access).
+    default: verify
+  fail-on:
+    description: With mode audit, the lowest severity that fails the build (low, medium, high).
+    default: medium
   path:
     description: Directory to verify
     default: "."
@@ -35,16 +43,26 @@ runs:
       if: inputs.version == ''
       shell: bash
       run: cargo install --locked --path "$GITHUB_ACTION_PATH"
-    - name: Verify agent.lock
+    - name: Run execlock
       shell: bash
       env:
+        EXECLOCK_MODE: ${{ inputs.mode }}
+        EXECLOCK_FAIL_ON: ${{ inputs.fail-on }}
         EXECLOCK_PATH: ${{ inputs.path }}
         EXECLOCK_SARIF: ${{ inputs.sarif }}
         EXECLOCK_SIGNERS: ${{ inputs.allowed-signers }}
       run: |
         bin="$RUNNER_TEMP/execlock-bin/execlock"
         [ -x "$bin" ] || bin=execlock
-        args=(verify --frozen)
+        case "$EXECLOCK_MODE" in
+          verify)
+            args=(verify --frozen)
+            if [ -n "$EXECLOCK_SIGNERS" ]; then args+=(--allowed-signers "$EXECLOCK_SIGNERS"); fi ;;
+          audit)
+            case "$EXECLOCK_FAIL_ON" in low|medium|high) ;; *) echo "::error::fail-on must be low, medium or high"; exit 2 ;; esac
+            if [ -n "$EXECLOCK_SIGNERS" ]; then echo "::error::allowed-signers needs mode verify"; exit 2; fi
+            args=(audit --fail-on "$EXECLOCK_FAIL_ON") ;;
+          *) echo "::error::mode must be verify or audit"; exit 2 ;;
+        esac
         if [ -n "$EXECLOCK_SARIF" ]; then args+=(--sarif "$EXECLOCK_SARIF"); fi
-        if [ -n "$EXECLOCK_SIGNERS" ]; then args+=(--allowed-signers "$EXECLOCK_SIGNERS"); fi
         "$bin" "${args[@]}" "$EXECLOCK_PATH"

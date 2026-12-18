@@ -165,6 +165,26 @@ enum Cmd {
         #[command(flatten)]
         args: DepsArgs,
     },
+    /// Everything at once: auto-run files, agent.lock drift, committed secrets, dependency advisories and the score
+    Audit {
+        /// Folder to audit (default: current)
+        path: Option<PathBuf>,
+        /// Check dependencies against the local advisory database (no network)
+        #[arg(long)]
+        offline: bool,
+        /// Local advisory database folder (default: the user cache folder)
+        #[arg(long, value_name = "DIR")]
+        db: Option<PathBuf>,
+        /// Print machine-readable JSON
+        #[arg(long)]
+        json: bool,
+        /// Write SARIF 2.1.0 (one run per part) to this file
+        #[arg(long, value_name = "FILE")]
+        sarif: Option<PathBuf>,
+        /// Exit 1 if any finding, secret or advisory is at least this severe (drift always fails)
+        #[arg(long, value_enum, default_value = "medium")]
+        fail_on: Level,
+    },
     /// Write a CycloneDX 1.6 SBOM: packages, MCP servers and auto-run hooks and tasks (offline)
     Sbom {
         /// Folder to describe (default: current)
@@ -871,6 +891,14 @@ fn run(cli: Cli) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Cmd::Deps { cmd: None, args } => deps_cmd(args, &reg),
+        Cmd::Audit {
+            path,
+            offline,
+            db,
+            json,
+            sarif,
+            fail_on,
+        } => audit_cmd(path, offline, db, json, sarif, fail_on.into(), &reg),
         Cmd::Sbom { path, output } => {
             let root = path.unwrap_or_else(|| PathBuf::from("."));
             let root = dunce::canonicalize(&root)
@@ -1711,4 +1739,221 @@ fn deps_cmd(a: DepsArgs, reg: &Registry) -> Result<ExitCode> {
             ExitCode::SUCCESS
         },
     )
+}
+
+fn section(title: &str) {
+    println!("\n== {title} ==");
+}
+
+/// `execlock audit`: every offline check plus dependency advisories, one report.
+/// A part that cannot run is reported as not checked and makes the exit code 2:
+/// an incomplete audit is never a pass.
+fn audit_cmd(
+    path: Option<PathBuf>,
+    offline: bool,
+    db: Option<PathBuf>,
+    json: bool,
+    sarif_out: Option<PathBuf>,
+    fail_on: Severity,
+    reg: &Registry,
+) -> Result<ExitCode> {
+    use execlock::deps::{self, osv};
+    let root = path.unwrap_or_else(|| PathBuf::from("."));
+    let root =
+        dunce::canonicalize(&root).with_context(|| format!("cannot open {}", root.display()))?;
+    let lock_path = root.join("agent.lock");
+    let mut incomplete: Vec<String> = Vec::new();
+
+    let res = scan(&root, reg)?;
+    let drifts = if lock_path.exists() {
+        Some(diff(&Lockfile::read(&lock_path)?, &res.files))
+    } else {
+        None
+    };
+    let secrets = match execlock::secrets::sources::scan_tree(&root) {
+        Ok(s) => Some(s),
+        Err(e) => {
+            incomplete.push(format!("secrets: {e:#}"));
+            None
+        }
+    };
+    let (mut pkgs, skipped) = deps::discover(&root);
+    pkgs.extend(deps::agent_packages(&root, reg));
+    let checked = pkgs.len();
+    let dep_result = if pkgs.is_empty() {
+        Ok(Vec::new())
+    } else if offline {
+        db_dir(db).and_then(|d| osv::query_offline(&pkgs, &d))
+    } else {
+        let base = std::env::var("EXECLOCK_OSV_URL").unwrap_or_else(|_| osv::DEFAULT_API.into());
+        osv::query_online(&pkgs, &base, Duration::from_secs(60))
+    };
+    let dep_findings = match dep_result {
+        Ok(mut f) => {
+            f.sort_by(|x, y| {
+                y.advisories[0]
+                    .severity
+                    .cmp(&x.advisories[0].severity)
+                    .then_with(|| x.package.cmp(&y.package))
+            });
+            Some(f)
+        }
+        Err(e) => {
+            incomplete.push(format!("dependencies: {e:#}"));
+            None
+        }
+    };
+    let score = execlock::score::score_full(
+        &root,
+        reg,
+        execlock::score::Scope::Repo,
+        &lock_path,
+        execlock::score::Extra {
+            deps: dep_findings.as_deref(),
+        },
+    )?;
+
+    if let Some(p) = &sarif_out {
+        let doc = sarif::render_audit(
+            drifts.as_deref().unwrap_or(&[]),
+            &res.findings,
+            secrets.as_deref(),
+            dep_findings.as_deref(),
+        );
+        fs::write(p, serde_json::to_string_pretty(&doc)? + "\n")
+            .with_context(|| format!("writing {}", p.display()))?;
+    }
+
+    if json {
+        let deps_json = match &dep_findings {
+            Some(f) => serde_json::json!({ "checked": checked, "findings": f, "skipped": skipped }),
+            None => {
+                serde_json::json!({ "error": incomplete.iter().find(|m| m.starts_with("dependencies")) })
+            }
+        };
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "scan": { "files": res.files.len(), "entries": res.entry_count(), "findings": res.findings },
+                "verify": drifts,
+                "secrets": secrets,
+                "deps": deps_json,
+                "score": score,
+                "incomplete": incomplete,
+            }))?
+        );
+    } else {
+        section("Auto-run files");
+        print_scan(&res);
+        section("agent.lock");
+        match &drifts {
+            None => println!("no agent.lock: nothing is pinned yet (run `execlock lock`)."),
+            Some(d) if d.is_empty() => println!("OK: matches agent.lock."),
+            Some(d) => {
+                for x in d {
+                    println!(
+                        "DRIFT {:<8} {}  {}  {}",
+                        x.kind.label(),
+                        x.path,
+                        x.trigger,
+                        x.detail
+                    );
+                }
+                println!(
+                    "{}. If intended, run `execlock lock`.",
+                    plural(d.len(), "unapproved change", "unapproved changes")
+                );
+            }
+        }
+        section("Secrets");
+        match &secrets {
+            None => println!("not checked."),
+            Some(s) if s.is_empty() => println!("No secrets found."),
+            Some(s) => {
+                for f in s {
+                    println!(
+                        "{}:{}  {:<6}  {}  {}",
+                        f.path,
+                        f.line,
+                        f.severity.label(),
+                        f.rule,
+                        f.preview
+                    );
+                }
+                println!("{} possible secret(s). Rotate any real one.", s.len());
+            }
+        }
+        section("Dependencies");
+        match &dep_findings {
+            None => println!(
+                "not checked: {}",
+                incomplete
+                    .iter()
+                    .find(|m| m.starts_with("dependencies"))
+                    .map_or("", |m| m.trim_start_matches("dependencies: "))
+            ),
+            Some(_) if checked == 0 => println!(
+                "No packages to check: no readable lockfile and no exact-pinned agent package."
+            ),
+            Some(f) if f.is_empty() => {
+                println!("{checked} package(s) checked: no known advisories.")
+            }
+            Some(f) => {
+                for d in f {
+                    let p = &d.package;
+                    println!(
+                        "{}@{} ({}, {})",
+                        p.name,
+                        p.version,
+                        p.ecosystem.osv_name(),
+                        p.source
+                    );
+                    for a in &d.advisories {
+                        let fix = a
+                            .fixed
+                            .as_deref()
+                            .map(|v| format!("  fixed in {v}"))
+                            .unwrap_or_else(|| "  no fixed version".into());
+                        println!("  {:<6}  {}  {}{fix}", a.severity.label(), a.id, a.summary);
+                    }
+                }
+            }
+        }
+        for s in &skipped {
+            println!("skipped {}: {}", s.path, s.reason);
+        }
+        section("Score");
+        println!("Agent surface score: {}/100", score.value);
+        for d in &score.deductions {
+            let fix = d
+                .fix
+                .as_deref()
+                .map(|f| format!("  → {f}"))
+                .unwrap_or_default();
+            println!("  -{:<3} {}{fix}", d.points, d.what);
+        }
+        for n in &score.notes {
+            println!("  note: {n}");
+        }
+        if !incomplete.is_empty() {
+            println!("\nIncomplete audit: {}", incomplete.join("; "));
+        }
+    }
+
+    if !incomplete.is_empty() {
+        return Ok(ExitCode::from(2));
+    }
+    let fails = drifts.as_ref().is_some_and(|d| !d.is_empty())
+        || res.findings.iter().any(|f| f.severity >= fail_on)
+        || secrets.iter().flatten().any(|f| f.severity >= fail_on)
+        || dep_findings
+            .iter()
+            .flatten()
+            .flat_map(|d| &d.advisories)
+            .any(|a| a.severity >= fail_on);
+    Ok(if fails {
+        ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
+    })
 }

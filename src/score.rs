@@ -45,6 +45,9 @@ struct PerFinding {
     remote_insecure: Each,
     other_medium: Each,
     unpinned_package: Each,
+    committed_secret: Each,
+    dep_high: Each,
+    dep_medium: Each,
 }
 
 #[derive(Debug, Deserialize)]
@@ -65,6 +68,13 @@ fn counted(n: usize, w: &Each) -> u32 {
     (n as u32).saturating_mul(w.each).min(w.cap)
 }
 
+/// Results only `execlock audit` has: dependency advisories need the network
+/// (or a downloaded database), so plain `score` leaves them out and says so.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Extra<'a> {
+    pub deps: Option<&'a [crate::deps::osv::DepFinding]>,
+}
+
 pub fn score(root: &Path, reg: &Registry, scope: Scope) -> Result<Score> {
     score_with_lock(root, reg, scope, &root.join("agent.lock"))
 }
@@ -75,6 +85,18 @@ pub fn score_with_lock(
     reg: &Registry,
     scope: Scope,
     lock_path: &Path,
+) -> Result<Score> {
+    score_full(root, reg, scope, lock_path, Extra::default())
+}
+
+/// The score with everything `extra` adds. Committed secrets are found here
+/// (offline) for a repository.
+pub fn score_full(
+    root: &Path,
+    reg: &Registry,
+    scope: Scope,
+    lock_path: &Path,
+    extra: Extra,
 ) -> Result<Score> {
     use crate::checks::{BROAD_PERMISSION, LITERAL_SECRET, PROJECT_AUTOSTART, REMOTE_INSECURE};
     use crate::model::Severity;
@@ -181,14 +203,59 @@ pub fn score_with_lock(
     }
 
     let mut notes = Vec::new();
+    if scope == Scope::Repo {
+        match crate::secrets::sources::scan_tree(root) {
+            Ok(found) => {
+                // A literal secret in an MCP config is already counted above.
+                let mcp_secret_paths: std::collections::HashSet<&str> = f
+                    .iter()
+                    .filter(|x| x.rule == LITERAL_SECRET)
+                    .map(|x| x.path.as_str())
+                    .collect();
+                let n = found
+                    .iter()
+                    .filter(|x| {
+                        x.severity >= Severity::Medium
+                            && !mcp_secret_paths.contains(x.path.as_str())
+                    })
+                    .count();
+                push(
+                    counted(n, &pf.committed_secret),
+                    format!("{n} secret(s) committed in the working tree"),
+                    "execlock secrets; rotate each, then remove it",
+                );
+            }
+            Err(e) => notes.push(format!("secrets not checked: {e}")),
+        }
+    }
+    match extra.deps {
+        Some(deps) => {
+            let n = |sev: Severity| {
+                deps.iter()
+                    .flat_map(|d| &d.advisories)
+                    .filter(|a| a.severity == sev)
+                    .count()
+            };
+            let (high, medium) = (n(Severity::High), n(Severity::Medium));
+            push(
+                counted(high, &pf.dep_high),
+                format!("{high} high-severity dependency advisory(ies)"),
+                "execlock deps; upgrade to the fixed version",
+            );
+            push(
+                counted(medium, &pf.dep_medium),
+                format!("{medium} medium-severity dependency advisory(ies)"),
+                "execlock deps; upgrade to the fixed version",
+            );
+        }
+        None => notes.push(
+            "dependency advisories are not scored here; `execlock audit` includes them".into(),
+        ),
+    }
     if res.files.is_empty() {
         notes
             .push("nothing runs automatically here: no agent, IDE or hook config was found".into());
     }
-    notes.push(
-        "secrets and dependencies are not scored; this covers the files AI tools run on their own"
-            .into(),
-    );
     let lost: u32 = d.iter().map(|x| x.points).sum();
     Ok(Score {
         value: 100u32.saturating_sub(lost),
@@ -198,7 +265,8 @@ pub fn score_with_lock(
     })
 }
 
-/// A workflow (GitHub Actions or GitLab CI) that runs `execlock verify` or the action.
+/// A workflow (GitHub Actions or GitLab CI) that runs `execlock verify`, `execlock
+/// audit` (which includes it) or the action.
 fn ci_verifies(root: &Path) -> bool {
     let mut files: Vec<std::path::PathBuf> = vec![root.join(".gitlab-ci.yml")];
     if let Ok(rd) = std::fs::read_dir(root.join(".github/workflows")) {
@@ -210,8 +278,9 @@ fn ci_verifies(root: &Path) -> bool {
     }
     files.iter().any(|p| {
         std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file())
-            && std::fs::read_to_string(p)
-                .is_ok_and(|t| t.contains("execlock") && t.contains("verify"))
+            && std::fs::read_to_string(p).is_ok_and(|t| {
+                t.contains("execlock") && (t.contains("verify") || t.contains("audit"))
+            })
     })
 }
 
@@ -296,8 +365,91 @@ mod tests {
         assert!(
             s.notes
                 .iter()
-                .any(|n| n.contains("secrets and dependencies are not scored"))
+                .any(|n| n.contains("dependency advisories are not scored"))
         );
+    }
+
+    #[test]
+    fn score_v2_counts_secrets_and_deps() {
+        use crate::deps::osv::{Advisory, DepFinding};
+        use crate::deps::{Ecosystem, Package};
+        use crate::model::Severity;
+        let tok = |c: char| format!("ghp_R7mK2pQ9xV4tL8wN3zB6R7mK2pQ9xV4tL8w{c}");
+        let env: String = "ABCD"
+            .chars()
+            .map(|c| format!("T{c}={}\n", tok(c)))
+            .collect();
+        let d = repo(&[
+            ("config/app.env", &env),
+            // Also a literal MCP secret: counted once, by the MCP rule, not again here.
+            (
+                ".mcp.json",
+                &format!(
+                    r#"{{"mcpServers": {{"x": {{"command": "srv", "env": {{"GITHUB_TOKEN": "{}"}}}}}}}}"#,
+                    tok('Z')
+                ),
+            ),
+        ]);
+        let s = score(d.path(), &reg(), Scope::Repo).unwrap();
+        assert_eq!(s.weights_version, 2);
+        let pts = |s: &Score, w: &str| {
+            s.deductions
+                .iter()
+                .find(|x| x.what.contains(w))
+                .map(|x| x.points)
+        };
+        assert_eq!(
+            pts(&s, "secret(s) committed"),
+            Some(30),
+            "{:?}",
+            s.deductions
+        ); // 4 × 10, capped at 30
+        assert_eq!(pts(&s, "literal secret(s) in MCP config"), Some(8));
+        assert!(
+            s.notes
+                .iter()
+                .any(|n| n.contains("dependency advisories are not scored")),
+            "{:?}",
+            s.notes
+        );
+        let adv = |id: &str, sev| Advisory {
+            id: id.into(),
+            aliases: vec![],
+            summary: String::new(),
+            severity: sev,
+            fixed: None,
+        };
+        let p = Package {
+            ecosystem: Ecosystem::Npm,
+            name: "x".into(),
+            version: "1.0.0".into(),
+            source: "package-lock.json".into(),
+        };
+        let mut advisories: Vec<Advisory> = (0..4)
+            .map(|i| adv(&format!("H{i}"), Severity::High))
+            .collect();
+        advisories.extend((0..5).map(|i| adv(&format!("M{i}"), Severity::Medium)));
+        advisories.push(adv("L0", Severity::Low));
+        let deps = [DepFinding {
+            package: p,
+            advisories,
+        }];
+        let s2 = score_full(
+            d.path(),
+            &reg(),
+            Scope::Repo,
+            &d.path().join("agent.lock"),
+            Extra { deps: Some(&deps) },
+        )
+        .unwrap();
+        assert_eq!(pts(&s2, "high-severity dependency advisor"), Some(24)); // 4 × 8 capped
+        assert_eq!(pts(&s2, "medium-severity dependency advisor"), Some(12)); // 5 × 3 capped
+        assert!(
+            !s2.notes
+                .iter()
+                .any(|n| n.contains("dependency advisories are not scored"))
+        );
+        assert_eq!(s2.value, s.value - 36);
     }
 
     #[test]
@@ -322,6 +474,19 @@ mod tests {
                 .iter()
                 .any(|x| x.what.contains("agent.lock") || x.what.contains("CI"))
         );
+        let a = repo(&[
+            (".mcp.json", r#"{"mcpServers": {"x": {"command": "srv"}}}"#),
+            (
+                ".github/workflows/sec.yml",
+                "steps:\n  - run: execlock audit .\n",
+            ),
+        ]);
+        let s = score(a.path(), &reg(), Scope::Repo).unwrap();
+        assert!(
+            !s.deductions.iter().any(|x| x.what.contains("CI")),
+            "{:?}",
+            s.deductions
+        );
     }
 
     #[test]
@@ -331,7 +496,7 @@ mod tests {
             score(d.path(), &reg(), Scope::Repo)
                 .unwrap()
                 .weights_version,
-            1
+            2
         );
     }
 
