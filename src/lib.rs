@@ -10,6 +10,7 @@ pub mod attribution;
 pub mod baseline;
 pub mod checks;
 pub mod ci_init;
+pub mod deps;
 pub mod diff;
 pub mod eventlog;
 pub mod fix;
