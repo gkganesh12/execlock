@@ -974,6 +974,82 @@ fn history_reports_introducing_commit_once() {
     assert_eq!(after.as_array().unwrap().len(), 0, "{after}");
 }
 
+/// A repository's own config must not make `--history` run a program: with
+/// `log.showSignature`, `git log` calls `gpg.program` on every signed commit.
+#[cfg(unix)]
+#[test]
+fn history_does_not_run_repo_gpg_program() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let r = dir.path().join("repo");
+    fs::create_dir(&r).unwrap();
+    let exe = |name: &str, body: &str| {
+        let p = dir.path().join(name);
+        fs::write(&p, body).unwrap();
+        fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+        p.to_string_lossy().into_owned()
+    };
+    let signer = exe(
+        "sign.sh",
+        "#!/bin/sh\ncat >/dev/null\necho '[GNUPG:] SIG_CREATED ' >&2\nprintf -- '-----BEGIN PGP SIGNATURE-----\\n\\nAAAA\\n-----END PGP SIGNATURE-----\\n'\n",
+    );
+    let mark = dir.path().join("ran");
+    let marker = exe(
+        "mark.sh",
+        &format!("#!/bin/sh\ntouch '{}'\n", mark.display()),
+    );
+    git_out(&r, &["init", "-q"]);
+    write(&r, "k.txt", &format!("KEY={}\n", fake_gh(7)));
+    git_out(&r, &["add", "."]);
+    git_out(
+        &r,
+        &[
+            "-c",
+            &format!("gpg.program={signer}"),
+            "-c",
+            "user.signingkey=t",
+            "commit",
+            "-qS",
+            "-m",
+            "signed",
+        ],
+    );
+    git_out(&r, &["config", "log.showSignature", "true"]);
+    git_out(&r, &["config", "gpg.program", &marker]);
+    // Sanity: plain `git log` in this repo does run the marker.
+    git_out(&r, &["log", "-1"]);
+    assert!(mark.exists(), "test setup: git log should call gpg.program");
+    fs::remove_file(&mark).unwrap();
+    let (code, v, _) = secrets_json(&r, &["--history"]);
+    assert_eq!(code, 1, "{v}");
+    assert!(
+        !mark.exists(),
+        "execlock secrets --history ran the repository's gpg.program"
+    );
+}
+
+/// Repository config that changes diff prefixes must not change reported paths.
+#[test]
+fn history_ignores_repo_diff_prefix_config() {
+    let dir = tempfile::tempdir().unwrap();
+    let r = dir.path();
+    git_out(r, &["init", "-q"]);
+    git_out(r, &["config", "diff.noprefix", "true"]);
+    write(r, "b/k.txt", &format!("KEY={}\n", fake_gh(8)));
+    git_out(r, &["add", "."]);
+    git_out(r, &["commit", "-qm", "key"]);
+    let (_, v, _) = secrets_json(r, &["--history"]);
+    assert_eq!(v[0]["path"], "b/k.txt", "{v}");
+    write(
+        r,
+        "b/k.txt",
+        &format!("KEY={}\nK2={}\n", fake_gh(8), fake_gh(9)),
+    );
+    git_out(r, &["add", "."]);
+    let (_, s, _) = secrets_json(r, &["--staged"]);
+    assert_eq!(s[0]["path"], "b/k.txt", "{s}");
+}
+
 #[test]
 fn baseline_suppresses() {
     let dir = tempfile::tempdir().unwrap();

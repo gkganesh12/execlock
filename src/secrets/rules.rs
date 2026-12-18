@@ -78,6 +78,23 @@ pub(crate) fn entropy(s: &str) -> f64 {
         .sum()
 }
 
+/// Template and environment references: `{{x}}`, `%(x)s`, `<%= x %>`, `#{x}`,
+/// `process.env.X`, `os.environ[...]`, `os.getenv(...)`, `ENV[...]`.
+fn is_template(lower: &str) -> bool {
+    [
+        "{{",
+        "%(",
+        "<%",
+        "#{",
+        "process.env.",
+        "os.environ",
+        "os.getenv(",
+        "env[",
+    ]
+    .iter()
+    .any(|m| lower.contains(m))
+}
+
 /// Test values, placeholders and references are not secrets.
 fn is_placeholder(secret: &str) -> bool {
     let lower = secret.to_ascii_lowercase();
@@ -85,7 +102,20 @@ fn is_placeholder(secret: &str) -> bool {
         .chars()
         .collect::<std::collections::HashSet<_>>()
         .len();
-    crate::checks::is_reference_or_placeholder(secret)
+    // About 1 in 64 AWS secret keys starts with `/`: a long mixed-case value with
+    // digits and no dot is a key, not a file path.
+    let key_shaped = secret.len() >= 30
+        && !secret.contains('.')
+        && secret.chars().any(|c| c.is_ascii_uppercase())
+        && secret.chars().any(|c| c.is_ascii_lowercase())
+        && secret.chars().any(|c| c.is_ascii_digit());
+    let probe = if key_shaped {
+        secret.trim_start_matches('/')
+    } else {
+        secret
+    };
+    crate::checks::is_reference_or_placeholder(probe)
+        || is_template(&lower)
         || lower.contains("example")
         || lower.starts_with("sk_test_")
         || lower.starts_with("rk_test_")
@@ -161,6 +191,36 @@ pub(super) fn scan(path: &str, text: &str) -> Vec<SecretFinding> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn keys_starting_with_a_slash_are_not_paths() {
+        let aws = ["/R7mK2pQ9xV4tL8wN3zB6", "Yc1Hd5Jf0Gs/Ua7Ee2I"].concat();
+        assert_eq!(aws.len(), 40);
+        let found = scan_text("credentials", &format!("aws_secret_access_key = {aws}\n"));
+        assert_eq!(found.len(), 1, "{found:?}");
+        // A real path is still not a secret.
+        let p = scan_text(
+            "c.yml",
+            "secret_file: \"/etc/app/secrets/token-store.json\"\n",
+        );
+        assert!(p.is_empty(), "{p:?}");
+    }
+
+    #[test]
+    fn template_placeholders_are_not_secrets() {
+        for v in [
+            r#"api_token: "{{secret:github-fine-grained-pat}}""#,
+            r#"GITHUB_TOKEN: "%(github_token_value)s""#,
+            r#"apiKey: "process.env.NEXT_PUBLIC_KEY_9""#,
+            r#"password = "<%= ENV['DB_PASSWORD_VALUE'] %>""#,
+            r##"secret_key = "#{rails_secret_key_base_value}""##,
+            r#"token = "os.environ['SERVICE_TOKEN_VAL']""#,
+            r#"api_key: "{{ .Values.apiKeySecretValue }}""#,
+        ] {
+            let found = scan_text("f.yml", &format!("{v}\n"));
+            assert!(found.is_empty(), "{v}: {found:?}");
+        }
+    }
     use super::*;
     use crate::secrets::scan_text;
 

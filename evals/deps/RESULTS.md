@@ -2,7 +2,7 @@
 
 [`corpus/`](corpus) has one lockfile per format execlock reads (package-lock.json,
 pnpm-lock.yaml v9, yarn.lock v1 and Berry, bun.lock, Cargo.lock, uv.lock,
-poetry.lock, requirements.txt, go.mod with go.sum, Gemfile.lock, composer.lock):
+poetry.lock, requirements.txt, go.mod, Gemfile.lock, composer.lock):
 29 real public packages, most at versions with published advisories, some without.
 [`run.sh`](run.sh) checks the folder with `execlock deps --json` and with
 osv-scanner, and [`compare.py`](compare.py) lists, per package, the advisory IDs
@@ -42,8 +42,8 @@ package. No lockfile was skipped by either tool.
 | rubygems `rack@2.2.3` | 39 | 39 |  |  |
 Two differences in how the tools read the files, neither changing a result:
 
-- For Go, osv-scanner reads `go.mod` and execlock reads `go.sum`. Here both list
-  the same two modules.
+- Both read Go versions from `go.mod`. (execlock reads `go.sum` only where
+  there is no `go.mod`.)
 - osv-scanner prints the PyPI version `2.10` as `2.10.0`; `compare.py` treats
   the two as one version (PEP 440 says they are equal).
 

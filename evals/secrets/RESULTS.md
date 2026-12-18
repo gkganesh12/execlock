@@ -128,8 +128,9 @@ a real vendor format under a matching key: Voyage AI (`pa-`), Appwrite
 under an `ANTHROPIC_API_KEY` name) and a 44-character base64 JWT signing secret.
 They look like real leaked credentials, so 0 of 1,100 files had a false positive
 at medium or high (the limit for a rule is 1 in 200). Repositories and paths are
-not listed here. The 10 low findings are mostly placeholders (`test-…`,
-`your-…`); low does not fail `--fail-on medium`, the default.
+not listed here. The 10 low findings are short or low-entropy values (five
+`test-…` client secrets, hex strings, a `local…` value) and one JWT; low does
+not fail `--fail-on medium`, the default.
 
 gitleaks on the same files reports 10 findings: 7 `generic-api-key` (four of
 the six above, and three of execlock's low findings), the Google key, the JWT,

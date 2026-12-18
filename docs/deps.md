@@ -13,6 +13,10 @@ execlock deps --offline           # use the downloaded database; no network
 execlock deps --json | --sarif FILE | --fail-on high
 ```
 
+Online mode sends the name, ecosystem and version of every package it checks,
+including private or internal ones, to api.osv.dev. Use `--offline` if that is
+not acceptable.
+
 Exit codes: 0 nothing at or above `--fail-on` (default medium), 1 found, 2 could
 not check (OSV unreachable, no offline database). An unanswered query is never
 reported as "no advisories".
@@ -21,10 +25,12 @@ reported as "no advisories".
 
 `package-lock.json` / `npm-shrinkwrap.json` (v1-v3), `pnpm-lock.yaml` (v5-v9),
 `yarn.lock` (v1 and Berry), `bun.lock`, `Cargo.lock`, `uv.lock`, `poetry.lock`,
-`requirements*.txt` (`name==version` lines), `go.sum`, `Gemfile.lock`,
-`composer.lock`. Workspace, path, git and URL sources are left out. A lockfile
-that cannot be read is listed as skipped with the reason. Lockfiles are parsed,
-never executed.
+`requirements*.txt` (`name==version` lines), `go.mod` (`require` lines with
+`replace` applied; `go.sum` only where there is no `go.mod`, since it also keeps
+versions the build no longer uses), `Gemfile.lock`, `composer.lock`. Workspace,
+path, git and URL sources are left out. A lockfile that cannot be read, or that
+is a format version execlock does not know, is listed as skipped with the
+reason. Lockfiles are parsed, never executed.
 
 ## Severity
 

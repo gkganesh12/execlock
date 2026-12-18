@@ -170,7 +170,27 @@ fn endpoint(cmd: &str) -> Option<String> {
         None => (rest, ""),
     };
     let host = auth.rsplit('@').next().unwrap_or(auth);
-    Some(format!("{scheme}://{host}{path}"))
+    let path: Vec<String> = path
+        .split('/')
+        .map(|seg| {
+            if looks_like_key(seg) {
+                "[REDACTED]".to_string()
+            } else {
+                crate::hash::redact(seg)
+            }
+        })
+        .collect();
+    Some(format!("{scheme}://{host}{}", path.join("/")))
+}
+
+/// A path segment that is probably a credential: long, and letters mixed with
+/// digits (`/s/k7Qm2Xp9.../mcp`), not words, dates or version numbers.
+fn looks_like_key(seg: &str) -> bool {
+    let alnum = seg.chars().filter(|c| c.is_ascii_alphanumeric()).count();
+    alnum >= 16
+        && seg.chars().any(|c| c.is_ascii_digit())
+        && seg.chars().any(|c| c.is_ascii_alphabetic())
+        && seg.chars().filter(|c| c.is_ascii_digit()).count() >= 3
 }
 
 /// A UUID (version 4 layout) from a SHA-256 digest.
@@ -270,6 +290,26 @@ pub fn purl(eco: Ecosystem, name: &str, version: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn endpoint_drops_keys_in_the_path() {
+        let key = ["k7Qm2", "Xp9Lr4", "Tz8Wn3", "Bv6Yc1"].concat();
+        assert_eq!(
+            endpoint(&format!(
+                "https://user:pw@mcp.example.com/api/mcp/s/{key}/mcp?t=1#f"
+            ))
+            .unwrap(),
+            "https://mcp.example.com/api/mcp/s/[REDACTED]/mcp"
+        );
+        assert_eq!(
+            endpoint("https://api.example.com/v1/mcp/sse").unwrap(),
+            "https://api.example.com/v1/mcp/sse"
+        );
+        assert_eq!(
+            endpoint("https://mcp.example.com/2025-03-26/server-name/sse").unwrap(),
+            "https://mcp.example.com/2025-03-26/server-name/sse"
+        );
+    }
     use super::*;
     use std::fs;
 

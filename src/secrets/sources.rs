@@ -14,7 +14,8 @@ const MAX_FILE: u64 = 2 * 1024 * 1024;
 const SKIP_DIRS: &[&str] = &[".git", "target", "node_modules", ".execlock"];
 
 /// `git` with settings a repository's own config could otherwise use to run a
-/// program (fsmonitor, external diff, textconv) turned off. Read-only commands only.
+/// program (fsmonitor, external diff, textconv, `gpg.program` through
+/// `log.showSignature`) turned off. Read-only commands only.
 fn git(root: &Path) -> Command {
     let mut c = Command::new("git");
     c.arg("-C")
@@ -26,6 +27,10 @@ fn git(root: &Path) -> Command {
             "core.quotePath=false",
             "-c",
             "diff.external=",
+            "-c",
+            "log.showSignature=false",
+            "-c",
+            "gpg.program=false",
         ])
         .stdin(Stdio::null());
     c
@@ -128,6 +133,8 @@ pub fn scan_staged(root: &Path) -> Result<Vec<SecretFinding>> {
             "--no-color",
             "--no-ext-diff",
             "--no-textconv",
+            "--src-prefix=a/",
+            "--dst-prefix=b/",
         ])
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -155,6 +162,9 @@ pub fn scan_history(root: &Path, since: Option<&str>) -> Result<Vec<SecretFindin
         "--no-color",
         "--no-ext-diff",
         "--no-textconv",
+        "--no-show-signature",
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
         "--format=commit %H",
     ]);
     if let Some(r) = since {

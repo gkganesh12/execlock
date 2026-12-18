@@ -88,6 +88,7 @@ fn parser_for(name: &str) -> Option<fn(&str) -> Parsed> {
         "Cargo.lock" => cargo_lock,
         "uv.lock" => uv_lock,
         "poetry.lock" => poetry_lock,
+        "go.mod" => go_mod,
         "go.sum" => go_sum,
         "Gemfile.lock" => gemfile_lock,
         "composer.lock" => composer_lock,
@@ -114,9 +115,14 @@ pub fn discover(root: &Path) -> (Vec<Package>, Vec<Skipped>) {
         if !e.file_type().is_file() {
             continue;
         }
-        let Some(parse) = parser_for(&e.file_name().to_string_lossy()) else {
+        let file_name = e.file_name().to_string_lossy();
+        let Some(parse) = parser_for(&file_name) else {
             continue;
         };
+        // go.sum also keeps versions the build no longer uses: go.mod decides.
+        if file_name == "go.sum" && e.path().with_file_name("go.mod").is_file() {
+            continue;
+        }
         let rel = e
             .path()
             .strip_prefix(root)
@@ -384,14 +390,31 @@ fn bun_lock(text: &str) -> Parsed {
     Ok(out)
 }
 
-fn toml_packages(text: &str) -> Result<Vec<toml::Value>, String> {
-    let doc: toml::Value =
-        toml::from_str(text).map_err(|e| format!("not valid TOML: {}", e.message()))?;
-    Ok(doc
-        .get("package")
-        .and_then(|p| p.as_array())
-        .cloned()
-        .unwrap_or_default())
+fn toml_doc(text: &str) -> Result<toml::Value, String> {
+    toml::from_str(text).map_err(|e| format!("not valid TOML: {}", e.message()))
+}
+
+/// The `[[package]]` entries; `required` when a valid lockfile always has at
+/// least one (Cargo and uv list the project itself).
+fn toml_packages(doc: &toml::Value, required: bool) -> Result<Vec<toml::Value>, String> {
+    match doc.get("package") {
+        Some(p) => p
+            .as_array()
+            .cloned()
+            .ok_or_else(|| "`package` is not a list of tables".to_string()),
+        None if required => Err("no [[package]] entries".into()),
+        None => Ok(Vec::new()),
+    }
+}
+
+/// The top-level `version` number, checked against the ones this reader knows.
+fn known_version(doc: &toml::Value, known: &[i64], what: &str) -> Result<(), String> {
+    match doc.get("version").map(|v| v.as_integer()) {
+        None => Ok(()),
+        Some(Some(v)) if known.contains(&v) => Ok(()),
+        Some(Some(v)) => Err(format!("unsupported {what} version {v}")),
+        Some(None) => Err(format!("{what} `version` is not a number")),
+    }
 }
 
 fn str_of<'a>(p: &'a toml::Value, k: &str) -> Option<&'a str> {
@@ -399,7 +422,10 @@ fn str_of<'a>(p: &'a toml::Value, k: &str) -> Option<&'a str> {
 }
 
 fn cargo_lock(text: &str) -> Parsed {
-    Ok(toml_packages(text)?
+    let doc = toml_doc(text)?;
+    // Versions 1 and 2 have no `version` key.
+    known_version(&doc, &[3, 4], "Cargo.lock")?;
+    Ok(toml_packages(&doc, true)?
         .iter()
         .filter(|p| {
             str_of(p, "source")
@@ -416,7 +442,12 @@ fn cargo_lock(text: &str) -> Parsed {
 }
 
 fn uv_lock(text: &str) -> Parsed {
-    Ok(toml_packages(text)?
+    let doc = toml_doc(text)?;
+    if doc.get("version").is_none() {
+        return Err("no `version` key".into());
+    }
+    known_version(&doc, &[1], "uv.lock")?;
+    Ok(toml_packages(&doc, true)?
         .iter()
         .filter(|p| p.get("source").and_then(|s| s.get("registry")).is_some())
         .filter_map(|p| {
@@ -430,7 +461,15 @@ fn uv_lock(text: &str) -> Parsed {
 }
 
 fn poetry_lock(text: &str) -> Parsed {
-    Ok(toml_packages(text)?
+    let doc = toml_doc(text)?;
+    if doc
+        .get("metadata")
+        .and_then(|m| m.get("lock-version"))
+        .is_none()
+    {
+        return Err("no [metadata] lock-version".into());
+    }
+    Ok(toml_packages(&doc, false)?
         .iter()
         .filter(|p| {
             p.get("source")
@@ -459,13 +498,94 @@ fn requirements_txt(text: &str) -> Parsed {
         .collect())
 }
 
+/// `require` lines of a go.mod (Go 1.17+ lists every module in the build),
+/// with `replace` applied; modules replaced by a local path are left out.
+fn go_mod(text: &str) -> Parsed {
+    let mut required: Vec<(String, String)> = Vec::new();
+    // (module, version it applies to, target module and version; None = local path)
+    type Replace = (String, Option<String>, Option<(String, String)>);
+    let mut replace: Vec<Replace> = Vec::new();
+    let mut block: Option<&str> = None;
+    let mut saw_module = false;
+    for raw in text.lines() {
+        let line = raw.split("//").next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
+        }
+        if line == ")" {
+            block = None;
+            continue;
+        }
+        let (directive, rest) = match block {
+            Some(d) => (d, line),
+            None => {
+                let (d, r) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
+                let r = r.trim();
+                if r == "(" {
+                    block = Some(match d {
+                        "require" => "require",
+                        "replace" => "replace",
+                        _ => "other",
+                    });
+                    continue;
+                }
+                (d, r)
+            }
+        };
+        match directive {
+            "module" => saw_module = true,
+            "require" => {
+                let f: Vec<&str> = rest.split_whitespace().collect();
+                if let [m, v] = f[..] {
+                    required.push((m.to_string(), v.to_string()));
+                }
+            }
+            "replace" => {
+                if let Some((from, to)) = rest.split_once("=>") {
+                    let from: Vec<&str> = from.split_whitespace().collect();
+                    let to: Vec<&str> = to.split_whitespace().collect();
+                    let target = match to[..] {
+                        [m, v] => Some((m.to_string(), v.to_string())),
+                        _ => None, // a local directory
+                    };
+                    if let Some(m) = from.first() {
+                        replace.push((m.to_string(), from.get(1).map(|v| v.to_string()), target));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    if !saw_module {
+        return Err("no `module` line".into());
+    }
+    let mut out = Vec::new();
+    for (m, v) in required {
+        let rule = replace
+            .iter()
+            .find(|(from, ver, _)| *from == m && ver.as_ref().is_none_or(|x| *x == v));
+        match rule {
+            Some((_, _, None)) => {}
+            Some((_, _, Some((nm, nv)))) => out.push((Ecosystem::Go, nm.clone(), nv.clone())),
+            None => out.push((Ecosystem::Go, m, v)),
+        }
+    }
+    Ok(out)
+}
+
 fn go_sum(text: &str) -> Parsed {
     let mut out = Vec::new();
-    for line in text.lines() {
-        let mut parts = line.split_whitespace();
-        let (Some(module), Some(version)) = (parts.next(), parts.next()) else {
+    for (n, line) in text.lines().enumerate() {
+        if line.trim().is_empty() {
             continue;
+        }
+        let parts: Vec<&str> = line.split_whitespace().collect();
+        let [module, version, hash] = parts[..] else {
+            return Err(format!("line {} is not `module version hash`", n + 1));
         };
+        if !hash.starts_with("h1:") {
+            return Err(format!("line {} has no h1: hash", n + 1));
+        }
         if version.ends_with("/go.mod") || !version.starts_with('v') {
             continue;
         }
@@ -479,6 +599,7 @@ fn gemfile_lock(text: &str) -> Parsed {
     let mut out = Vec::new();
     let mut section = "";
     let mut in_specs = false;
+    let mut gem_specs = false;
     for line in text.lines() {
         if !line.starts_with(' ') {
             section = line.trim();
@@ -487,6 +608,7 @@ fn gemfile_lock(text: &str) -> Parsed {
         }
         if line.trim() == "specs:" {
             in_specs = true;
+            gem_specs |= section == "GEM";
             continue;
         }
         // Gems sit at four spaces; their dependencies at six.
@@ -509,11 +631,19 @@ fn gemfile_lock(text: &str) -> Parsed {
             out.push((Ecosystem::RubyGems, name.to_string(), version.to_string()));
         }
     }
+    if !gem_specs && !text.lines().any(|l| l == "PATH" || l == "GIT") {
+        return Err("no GEM specs section".into());
+    }
     Ok(out)
 }
 
 fn composer_lock(text: &str) -> Parsed {
     let v = json(text)?;
+    for key in ["packages", "packages-dev"] {
+        if v.get(key).is_some_and(|x| !x.is_array()) {
+            return Err(format!("`{key}` is not a list"));
+        }
+    }
     if v.get("packages").is_none() {
         return Err("no `packages` list".into());
     }
@@ -720,6 +850,93 @@ mod tests {
             )]
         );
         assert_eq!(Ecosystem::CratesIo.osv_name(), "crates.io");
+    }
+
+    /// Files that parse but are not the lockfile they are named after, or are a
+    /// version we do not know, are listed as skipped, never read as "no packages".
+    #[test]
+    fn unrecognised_lockfiles_are_skipped_not_empty() {
+        let (pk, sk) = found(&[
+            ("a/Cargo.lock", "version = 4\n"),
+            (
+                "b/Cargo.lock",
+                "version = 9\n[[package]]\nname = \"x\"\nversion = \"1.0.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\n",
+            ),
+            ("c/uv.lock", "version = 1\n"),
+            (
+                "d/uv.lock",
+                "version = 7\n[[package]]\nname = \"x\"\nversion = \"1.0\"\nsource = { registry = \"https://pypi.org/simple\" }\n",
+            ),
+            ("e/poetry.lock", "hello = 1\n"),
+            ("f/composer.lock", r#"{"packages":"oops"}"#),
+            ("g/Gemfile.lock", "this is not a gemfile lock\n"),
+            ("h/go.sum", "not a go sum\n"),
+        ]);
+        assert!(pk.is_empty(), "{pk:?}");
+        let paths: Vec<&str> = sk.iter().map(|s| s.path.as_str()).collect();
+        assert_eq!(
+            paths,
+            [
+                "a/Cargo.lock",
+                "b/Cargo.lock",
+                "c/uv.lock",
+                "d/uv.lock",
+                "e/poetry.lock",
+                "f/composer.lock",
+                "g/Gemfile.lock",
+                "h/go.sum"
+            ],
+            "{sk:?}"
+        );
+        // Real empty lockfiles still read as empty, not skipped.
+        let (_, ok) = found(&[
+            (
+                "p/poetry.lock",
+                "package = []\n\n[metadata]\nlock-version = \"2.0\"\n",
+            ),
+            ("q/go.sum", ""),
+            ("r/composer.lock", r#"{"packages":[],"packages-dev":[]}"#),
+            (
+                "s/Gemfile.lock",
+                "GEM\n  remote: https://rubygems.org/\n  specs:\n\nPLATFORMS\n  ruby\n",
+            ),
+        ]);
+        assert!(ok.is_empty(), "{ok:?}");
+    }
+
+    /// `go.sum` keeps hashes of versions the build no longer uses; with a
+    /// `go.mod` beside it, the versions come from `require` (after `replace`).
+    #[test]
+    fn go_versions_come_from_go_mod() {
+        let sum = "golang.org/x/text v0.3.0 h1:AAAA=\ngolang.org/x/text v0.3.0/go.mod h1:BBBB=\ngolang.org/x/text v0.3.8 h1:CCCC=\nexample.com/old v1.0.0 h1:DDDD=\n";
+        let module = "module example.com/app\n\ngo 1.21\n\nrequire golang.org/x/text v0.3.8\n\nrequire (\n\tgithub.com/a/b v1.2.3 // indirect\n\texample.com/old v1.0.0\n\texample.com/local v0.1.0\n)\n\nreplace example.com/old => example.com/new v2.0.0\n\nreplace example.com/local => ../local\n";
+        let (pk, sk) = found(&[("svc/go.sum", sum), ("svc/go.mod", module)]);
+        assert!(sk.is_empty(), "{sk:?}");
+        let got: Vec<(String, String, String)> =
+            pk.into_iter().map(|(_, n, v, src)| (n, v, src)).collect();
+        assert_eq!(
+            got,
+            [
+                (
+                    "example.com/new".to_string(),
+                    "v2.0.0".to_string(),
+                    "svc/go.mod".to_string()
+                ),
+                (
+                    "github.com/a/b".into(),
+                    "v1.2.3".into(),
+                    "svc/go.mod".into()
+                ),
+                (
+                    "golang.org/x/text".into(),
+                    "v0.3.8".into(),
+                    "svc/go.mod".into()
+                ),
+            ]
+        );
+        // Without go.mod, go.sum is still read.
+        let (alone, _) = found(&[("go.sum", sum)]);
+        assert_eq!(alone.len(), 3, "{alone:?}");
     }
 
     #[test]

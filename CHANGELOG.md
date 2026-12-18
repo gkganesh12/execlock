@@ -15,10 +15,10 @@ All notable changes are listed here. The format follows
   hook) or the whole git history (`--history`, `--since REF`), with 17 rules,
   baselines, JSON and SARIF. Values are never printed: findings carry a
   4-character preview and a fingerprint. git runs read-only, with fsmonitor,
-  external diff drivers and textconv turned off.
+  external diff drivers, textconv and signature checks turned off.
 - `execlock deps`: OSV advisories, including malicious-package reports (`MAL-`,
   always high), for eleven lockfile formats (npm, pnpm, yarn v1 and Berry, bun,
-  Cargo, uv, poetry, requirements.txt, go.sum, Gemfile.lock, composer.lock) and
+  Cargo, uv, poetry, requirements.txt, go.mod, Gemfile.lock, composer.lock) and
   for packages that agent configs run at an exact version. Online by default;
   `deps update-db` downloads OSV's exports for `--offline` use. An unanswered
   query is an error, never "no advisories".
