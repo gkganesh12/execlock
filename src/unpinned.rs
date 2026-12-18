@@ -46,7 +46,28 @@ enum Kind {
     Image,
 }
 
-pub fn check_entries(path: &str, entries: &[ExecEntry]) -> Vec<Finding> {
+/// What a fix needs to know about one unpinned package or image.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PkgKind {
+    Npm,
+    Python,
+    Image,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnpinnedRef {
+    pub trigger: String,
+    pub runner: &'static str,
+    /// The text as written in the config, e.g. `@scope/srv@latest` or `ruff>=0.4`.
+    pub spec: String,
+    /// The package or image name without version, e.g. `@scope/srv`, `ruff`, `ghcr.io/o/img`.
+    pub name: String,
+    pub kind: PkgKind,
+    /// A git source: needs a commit, which `fix` does not choose.
+    pub git: bool,
+}
+
+fn unpinned_fetches(entries: &[ExecEntry]) -> Vec<(&str, Fetch)> {
     let mut out = Vec::new();
     for e in entries {
         let in_mcp_server = e.trigger.contains("mcp:");
@@ -54,12 +75,51 @@ pub fn check_entries(path: &str, entries: &[ExecEntry]) -> Vec<Finding> {
         for line in e.exec_text.lines() {
             for f in fetches_in_line(line) {
                 if (f.always || in_mcp_server) && !pinned(&f) && seen.insert(f.spec.clone()) {
-                    out.push(finding(path, &e.trigger, &f));
+                    out.push((e.trigger.as_str(), f));
                 }
             }
         }
     }
     out
+}
+
+/// Every package or image the entries fetch without an exact version or digest:
+/// the same selection `check_entries` reports.
+pub fn unpinned_refs(entries: &[ExecEntry]) -> Vec<UnpinnedRef> {
+    unpinned_fetches(entries)
+        .into_iter()
+        .map(|(trigger, f)| UnpinnedRef {
+            trigger: trigger.to_string(),
+            runner: f.runner,
+            name: match f.kind {
+                Kind::Image => image_name(&f.spec),
+                k => base_name(&f.spec, k),
+            },
+            git: f.kind != Kind::Image && is_git(&f.spec),
+            kind: match f.kind {
+                Kind::Npm => PkgKind::Npm,
+                Kind::Python => PkgKind::Python,
+                Kind::Image => PkgKind::Image,
+            },
+            spec: f.spec,
+        })
+        .collect()
+}
+
+/// `ghcr.io/o/img:1.2` → `ghcr.io/o/img`; a registry port is kept.
+fn image_name(spec: &str) -> String {
+    let no_digest = spec.split('@').next().unwrap_or(spec);
+    match no_digest.rfind(':') {
+        Some(i) if !no_digest[i..].contains('/') => no_digest[..i].to_string(),
+        _ => no_digest.to_string(),
+    }
+}
+
+pub fn check_entries(path: &str, entries: &[ExecEntry]) -> Vec<Finding> {
+    unpinned_fetches(entries)
+        .into_iter()
+        .map(|(trigger, f)| finding(path, trigger, &f))
+        .collect()
 }
 
 fn finding(path: &str, trigger: &str, f: &Fetch) -> Finding {
@@ -1032,5 +1092,34 @@ mod tests {
         assert_eq!(f.path, ".mcp.json");
         assert!(f.message.starts_with("mcp:x: "), "{}", f.message);
         assert!(f.message.contains("srv@x.y.z"), "{}", f.message);
+    }
+
+    #[test]
+    fn refs_match_findings() {
+        let entries = vec![
+            mcp("npx", &["-y", "@scope/srv@latest"]),
+            mcp("uvx", &["ruff>=0.4"]),
+            mcp("docker", &["run", "-i", "--rm", "ghcr.io/o/img:1.2"]),
+            mcp("npx", &["-y", "github:acme/srv"]),
+            mcp("npx", &["-y", "pinned@1.2.3"]),
+        ];
+        let refs = unpinned_refs(&entries);
+        assert_eq!(refs.len(), check_entries("f", &entries).len());
+        let names: Vec<(&str, &PkgKind, bool)> = refs
+            .iter()
+            .map(|r| (r.name.as_str(), &r.kind, r.git))
+            .collect();
+        assert_eq!(
+            names,
+            vec![
+                ("@scope/srv", &PkgKind::Npm, false),
+                ("ruff", &PkgKind::Python, false),
+                ("ghcr.io/o/img", &PkgKind::Image, false),
+                ("github:acme/srv", &PkgKind::Npm, true),
+            ]
+        );
+        assert_eq!(refs[0].spec, "@scope/srv@latest");
+        assert_eq!(image_name("localhost:5000/x:1"), "localhost:5000/x");
+        assert_eq!(image_name("redis"), "redis");
     }
 }

@@ -21,6 +21,7 @@ pub mod lockfile;
 pub mod mcp;
 pub mod mcp_pin;
 pub mod model;
+pub mod net;
 pub mod notify;
 pub mod parsers;
 pub mod protect;
