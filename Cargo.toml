@@ -34,6 +34,7 @@ zip = { version = "9.10.0", default-features = false, features = ["deflate-flate
 
 [dev-dependencies]
 assert_cmd = "2.2.2"
+jsonschema = { version = "0.66.1", default-features = false }
 predicates = "3.1.4"
 tempfile = "3.27.0"
 

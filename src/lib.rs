@@ -29,6 +29,7 @@ pub mod protect;
 pub mod registry;
 pub mod review;
 pub mod sarif;
+pub mod sbom;
 pub mod scan;
 pub mod score;
 pub mod secrets;

@@ -1156,3 +1156,34 @@ fn deps_no_lockfiles_is_clean_and_says_so() {
                 .and(predicate::str::contains("skipped package-lock.json")),
         );
 }
+
+#[test]
+fn sbom_cli_writes_cyclonedx() {
+    let dir = tempfile::tempdir().unwrap();
+    npm_lock(dir.path());
+    let out = dir.path().join("bom.json");
+    bin()
+        .args(["sbom", "-o"])
+        .arg(&out)
+        .arg(dir.path())
+        .env("SOURCE_DATE_EPOCH", "1765000000")
+        .assert()
+        .success()
+        .stderr(predicate::str::contains("2 components"));
+    let v: serde_json::Value = serde_json::from_str(&fs::read_to_string(&out).unwrap()).unwrap();
+    assert_eq!(v["specVersion"], "1.6");
+    assert_eq!(v["metadata"]["timestamp"], "2025-12-06T05:46:40Z");
+    let first = fs::read_to_string(&out).unwrap();
+    bin()
+        .args(["sbom", "-o"])
+        .arg(&out)
+        .arg(dir.path())
+        .env("SOURCE_DATE_EPOCH", "1765000000")
+        .assert()
+        .success();
+    assert_eq!(
+        first,
+        fs::read_to_string(&out).unwrap(),
+        "same input and SOURCE_DATE_EPOCH: same bytes"
+    );
+}

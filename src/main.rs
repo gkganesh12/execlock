@@ -165,6 +165,14 @@ enum Cmd {
         #[command(flatten)]
         args: DepsArgs,
     },
+    /// Write a CycloneDX 1.6 SBOM: packages, MCP servers and auto-run hooks and tasks (offline)
+    Sbom {
+        /// Folder to describe (default: current)
+        path: Option<PathBuf>,
+        /// Write to this file instead of stdout
+        #[arg(short, long, value_name = "FILE")]
+        output: Option<PathBuf>,
+    },
     /// Set up execlock in CI
     Ci {
         #[command(subcommand)]
@@ -863,6 +871,38 @@ fn run(cli: Cli) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Cmd::Deps { cmd: None, args } => deps_cmd(args, &reg),
+        Cmd::Sbom { path, output } => {
+            let root = path.unwrap_or_else(|| PathBuf::from("."));
+            let root = dunce::canonicalize(&root)
+                .with_context(|| format!("cannot open {}", root.display()))?;
+            let (mut pkgs, skipped) = execlock::deps::discover(&root);
+            pkgs.extend(execlock::deps::agent_packages(&root, &reg));
+            let lock_path = root.join("agent.lock");
+            let lock = if lock_path.exists() {
+                Some(Lockfile::read(&lock_path)?)
+            } else {
+                None
+            };
+            let bom = execlock::sbom::render(&root, &reg, &pkgs, lock.as_ref());
+            let text = serde_json::to_string_pretty(&bom)? + "\n";
+            match output {
+                Some(p) => {
+                    fs::write(&p, text).with_context(|| format!("writing {}", p.display()))?;
+                    let n = |k: &str| bom[k].as_array().map_or(0, Vec::len);
+                    eprintln!(
+                        "Wrote {} ({} components, {} services).",
+                        p.display(),
+                        n("components"),
+                        n("services")
+                    );
+                }
+                None => print!("{text}"),
+            }
+            for s in &skipped {
+                eprintln!("skipped {}: {}", s.path, s.reason);
+            }
+            Ok(ExitCode::SUCCESS)
+        }
         Cmd::Review { target, json } => {
             let ctx = resolve(&target)?;
             let Some(mut lock) = require_lock(&ctx)? else {
