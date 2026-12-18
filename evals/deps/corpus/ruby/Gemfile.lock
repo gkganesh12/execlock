@@ -1,0 +1,17 @@
+GEM
+  remote: https://rubygems.org/
+  specs:
+    nokogiri (1.10.0)
+      mini_portile2 (~> 2.4.0)
+    mini_portile2 (2.4.0)
+    rack (2.2.3)
+
+PLATFORMS
+  ruby
+
+DEPENDENCIES
+  nokogiri (= 1.10.0)
+  rack (= 2.2.3)
+
+BUNDLED WITH
+   2.4.10

@@ -62,6 +62,22 @@ jobs:
 - The SARIF upload puts each drift on the pull request's code scanning tab. Skip that
   step (and `security-events: write`) if you only want a failing check.
 
+### Audit mode
+
+`mode: audit` runs `execlock audit` instead of `verify`: auto-run files,
+`agent.lock` drift, committed secrets and dependency advisories (online, from
+api.osv.dev), with one SARIF file that has a separate code-scanning category per
+part. `fail-on` sets the severity that fails the job (default `medium`). See
+[audit.md](audit.md).
+
+```yaml
+      - uses: gkganesh12/execlock@v0.5.0
+        with:
+          version: v0.5.0
+          mode: audit
+          fail-on: high
+```
+
 ### Requiring a signed lockfile
 
 Signing stops a pull request from approving its own hook by rewriting

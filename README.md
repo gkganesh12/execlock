@@ -225,6 +225,26 @@ asked for, refused 9 with a reason (3 named packages that do not exist on npm),
 and rolled back none.
 [docs/fix.md](docs/fix.md), [evals/realworld/FIX.md](evals/realworld/FIX.md)
 
+## Secrets, dependencies and an SBOM
+
+The same binary answers the two questions next to "what will my agent run":
+was a key committed for it, and is anything it installs known to be bad.
+
+```bash
+execlock secrets                 # working tree; --staged for pre-commit, --history for every commit
+execlock deps                    # OSV advisories and malicious-package reports for 11 lockfile formats
+execlock sbom -o bom.json        # CycloneDX 1.6: libraries, MCP servers, auto-run files
+execlock audit                   # all of it: one report, one exit code, one SARIF file
+```
+
+Secret values are never printed. `deps` asks api.osv.dev, or works offline
+after `execlock deps update-db`; it also checks the packages MCP configs launch.
+On the same inputs, `deps` reported exactly the advisories osv-scanner did, and
+`secrets` found 25 of 28 planted secrets with no false positive where gitleaks
+found 26 with one ([comparison](docs/compare.md)).
+[docs/secrets.md](docs/secrets.md), [docs/deps.md](docs/deps.md),
+[docs/sbom.md](docs/sbom.md), [docs/audit.md](docs/audit.md)
+
 ## When something changes
 
 **Review it.** `execlock review` shows each unapproved change with its findings and
@@ -310,6 +330,13 @@ Measured, with the method and the misses written down in [evals/](evals/README.m
   13 medium findings in 10 repositories, each read by hand and each accurate
   (`bypassPermissions`, unsandboxed Codex, literal API keys, plain-HTTP remote
   servers); false positives from the first run were fixed before release.
+- **Secrets** ([results](evals/secrets/RESULTS.md)): every planted secret of
+  the 17 supported types found with no false positive in a labelled corpus; 3
+  of 4 secrets of unsupported services missed (gitleaks found them). On the
+  1,100 real config files, no medium or high false positive.
+- **Dependencies** ([results](evals/deps/RESULTS.md)): on one lockfile of
+  each supported format, the same 319 advisory IDs as osv-scanner 2.8.0,
+  package by package.
 - **Speed:** `scan` takes 47 ms on `facebook/react` and under 0.3 s on
   `microsoft/vscode` and `kubernetes/kubernetes` (Apple M5).
 

@@ -16,14 +16,11 @@ Done in 0.4.0: `score` (listed deductions, badge) and `fix` (verified,
 reversible edits: package pins, MCP autostart, permissions, high-finding hooks;
 manual steps for secrets).
 
-Planned next:
-
-- **0.5.0, the rest of the supply chain:** `execlock secrets` (working tree,
-  staged changes and git history), `execlock deps` (OSV advisories, including
-  malicious-package reports, for lockfiles and the packages agents launch),
-  `execlock sbom` (CycloneDX plus an agent bill of materials), and
-  `execlock audit` to run them together. Measured against gitleaks and
-  osv-scanner on the same inputs.
+Done in 0.5.0: `secrets` (working tree, staged, history), `deps` (OSV
+advisories and malicious-package reports for eleven lockfile formats and the
+packages agents launch, online or offline), `sbom` (CycloneDX 1.6 with MCP
+servers and auto-run files), and `audit` to run everything at once. Measured
+against gitleaks and osv-scanner on the same inputs.
 
 This file lists what is left, in rough priority order.
 
@@ -35,6 +32,11 @@ This file lists what is left, in rough priority order.
    ([current sample](evals/realworld/README.md)).
 3. **Fewer known false positives:** tell a guard hook that *matches* `rm -rf /`
    from one that runs it ([eval case](evals/detect/known-fp-guard-hook)).
+4. **More secret rules,** starting with the services the corpus showed missing
+   (Hugging Face, SendGrid, Shopify), each with a corpus case
+   ([results](evals/secrets/RESULTS.md)).
+5. **More lockfile formats:** `gradle.lockfile`, Maven, NuGet
+   `packages.lock.json`, `pubspec.lock`, `mix.lock`.
 
 ## Then
 
