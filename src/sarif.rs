@@ -135,6 +135,63 @@ pub fn render_secrets(findings: &[crate::secrets::SecretFinding]) -> Value {
     })
 }
 
+/// SARIF for `execlock deps`: one result per advisory, at the lockfile (or the
+/// agent config) that pins the package.
+pub fn render_deps(findings: &[crate::deps::osv::DepFinding]) -> Value {
+    let mut rules = std::collections::BTreeMap::new();
+    let mut results = Vec::new();
+    for f in findings {
+        let p = &f.package;
+        let path = p
+            .source
+            .strip_prefix("agent:")
+            .map(|s| s.split('#').next().unwrap_or(s))
+            .unwrap_or(&p.source);
+        for a in &f.advisories {
+            let rule_id = format!("execlock/deps/{}", a.id);
+            rules.entry(rule_id.clone()).or_insert_with(|| {
+                rule(
+                    &rule_id,
+                    if a.summary.is_empty() {
+                        &a.id
+                    } else {
+                        &a.summary
+                    },
+                )
+            });
+            let fix = a
+                .fixed
+                .as_deref()
+                .map(|v| format!("; fixed in {v}"))
+                .unwrap_or_default();
+            results.push(json!({
+                "ruleId": rule_id,
+                "level": match a.severity {
+                    Severity::High => "error",
+                    Severity::Medium => "warning",
+                    Severity::Low => "note",
+                },
+                "message": { "text": format!("{}@{} ({}): {} {}{fix}", p.name, p.version, p.ecosystem.osv_name(), a.id, a.summary) },
+                "locations": [location(path, None)],
+                "partialFingerprints": { "execlockDep/v1": format!("{}/{}/{}/{}", p.ecosystem.osv_name(), p.name, p.version, a.id) },
+            }));
+        }
+    }
+    json!({
+        "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+        "version": "2.1.0",
+        "runs": [{
+            "tool": { "driver": {
+                "name": "execlock",
+                "version": env!("CARGO_PKG_VERSION"),
+                "informationUri": "https://github.com/gkganesh12/execlock",
+                "rules": rules.into_values().collect::<Vec<_>>(),
+            }},
+            "results": results,
+        }],
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

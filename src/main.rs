@@ -157,6 +157,14 @@ enum Cmd {
         #[arg(long, value_enum, default_value = "medium")]
         fail_on: Level,
     },
+    /// Check the project's lockfiles and the packages its agents run against known advisories (OSV)
+    #[command(args_conflicts_with_subcommands = true)]
+    Deps {
+        #[command(subcommand)]
+        cmd: Option<DepsCmd>,
+        #[command(flatten)]
+        args: DepsArgs,
+    },
     /// Set up execlock in CI
     Ci {
         #[command(subcommand)]
@@ -226,6 +234,40 @@ enum Cmd {
         /// Directory that relative paths resolve against [default: current directory]
         #[arg(long)]
         root: Option<PathBuf>,
+    },
+}
+
+#[derive(Args)]
+struct DepsArgs {
+    /// Folder to check (default: current)
+    path: Option<PathBuf>,
+    /// Use the local advisory database instead of the OSV API (no network)
+    #[arg(long)]
+    offline: bool,
+    /// Local advisory database folder (default: the user cache folder)
+    #[arg(long, value_name = "DIR")]
+    db: Option<PathBuf>,
+    /// Print machine-readable JSON
+    #[arg(long)]
+    json: bool,
+    /// Write SARIF 2.1.0 to this file
+    #[arg(long, value_name = "FILE")]
+    sarif: Option<PathBuf>,
+    /// Exit 1 if any advisory is at least this severe
+    #[arg(long, value_enum, default_value = "medium")]
+    fail_on: Level,
+}
+
+#[derive(Subcommand)]
+enum DepsCmd {
+    /// Download OSV's advisory exports for offline use with `deps --offline`
+    UpdateDb {
+        /// Ecosystems to download (repeatable; default: all six)
+        #[arg(long, value_name = "NAME")]
+        ecosystem: Vec<execlock::deps::Ecosystem>,
+        /// Database folder (default: the user cache folder)
+        #[arg(long, value_name = "DIR")]
+        db: Option<PathBuf>,
     },
 }
 
@@ -797,6 +839,30 @@ fn run(cli: Cli) -> Result<ExitCode> {
             write_baseline,
             fail_on.into(),
         ),
+        Cmd::Deps {
+            cmd: Some(DepsCmd::UpdateDb { ecosystem, db }),
+            ..
+        } => {
+            let db = db_dir(db)?;
+            let ecos = if ecosystem.is_empty() {
+                execlock::deps::Ecosystem::ALL.to_vec()
+            } else {
+                ecosystem
+            };
+            let base = std::env::var("EXECLOCK_OSV_DB_URL")
+                .unwrap_or_else(|_| execlock::deps::osv::DEFAULT_DB_URL.into());
+            for (eco, n) in execlock::deps::osv::update_db(
+                &db,
+                &ecos,
+                &base,
+                std::time::Duration::from_secs(600),
+            )? {
+                println!("{:<10} {n} advisories", eco.osv_name());
+            }
+            println!("Saved in {}", db.display());
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Deps { cmd: None, args } => deps_cmd(args, &reg),
         Cmd::Review { target, json } => {
             let ctx = resolve(&target)?;
             let Some(mut lock) = require_lock(&ctx)? else {
@@ -1508,4 +1574,101 @@ fn secrets_cmd(
     } else {
         ExitCode::SUCCESS
     })
+}
+
+fn db_dir(db: Option<PathBuf>) -> Result<PathBuf> {
+    db.or_else(execlock::deps::osv::default_db_dir)
+        .context("no cache folder found; pass --db DIR")
+}
+
+fn deps_cmd(a: DepsArgs, reg: &Registry) -> Result<ExitCode> {
+    use execlock::deps::{self, osv};
+    let root = a.path.unwrap_or_else(|| PathBuf::from("."));
+    let root =
+        dunce::canonicalize(&root).with_context(|| format!("cannot open {}", root.display()))?;
+    let (mut pkgs, skipped) = deps::discover(&root);
+    pkgs.extend(deps::agent_packages(&root, reg));
+    let mut findings = if pkgs.is_empty() {
+        Vec::new()
+    } else if a.offline {
+        osv::query_offline(&pkgs, &db_dir(a.db)?)?
+    } else {
+        let base = std::env::var("EXECLOCK_OSV_URL").unwrap_or_else(|_| osv::DEFAULT_API.into());
+        osv::query_online(&pkgs, &base, std::time::Duration::from_secs(60))?
+    };
+    // Most severe first (advisories within a package are already ordered).
+    findings.sort_by(|x, y| {
+        y.advisories[0]
+            .severity
+            .cmp(&x.advisories[0].severity)
+            .then_with(|| x.package.cmp(&y.package))
+    });
+    if let Some(p) = &a.sarif {
+        let text = serde_json::to_string_pretty(&execlock::sarif::render_deps(&findings))? + "\n";
+        fs::write(p, text).with_context(|| format!("writing {}", p.display()))?;
+    }
+    if a.json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "checked": pkgs.len(),
+                "findings": findings,
+                "skipped": skipped,
+            }))?
+        );
+    } else {
+        if pkgs.is_empty() {
+            println!(
+                "No packages to check: no readable lockfile and no exact-pinned agent package."
+            );
+        } else if findings.is_empty() {
+            println!("{} package(s) checked: no known advisories.", pkgs.len());
+        }
+        for f in &findings {
+            let p = &f.package;
+            println!(
+                "{}@{} ({}, {})",
+                p.name,
+                p.version,
+                p.ecosystem.osv_name(),
+                p.source
+            );
+            for adv in &f.advisories {
+                let fix = adv
+                    .fixed
+                    .as_deref()
+                    .map(|v| format!("  fixed in {v}"))
+                    .unwrap_or_else(|| "  no fixed version".into());
+                println!(
+                    "  {:<6}  {}  {}{fix}",
+                    adv.severity.label(),
+                    adv.id,
+                    adv.summary
+                );
+            }
+        }
+        if !findings.is_empty() {
+            let n: usize = findings.iter().map(|f| f.advisories.len()).sum();
+            println!(
+                "\n{n} advisory(ies) in {} of {} package(s).",
+                findings.len(),
+                pkgs.len()
+            );
+        }
+        for s in &skipped {
+            println!("skipped {}: {}", s.path, s.reason);
+        }
+    }
+    let fail_on: Severity = a.fail_on.into();
+    Ok(
+        if findings
+            .iter()
+            .flat_map(|f| &f.advisories)
+            .any(|adv| adv.severity >= fail_on)
+        {
+            ExitCode::from(1)
+        } else {
+            ExitCode::SUCCESS
+        },
+    )
 }

@@ -1044,3 +1044,115 @@ fn binary_and_large_files_skipped() {
     assert_eq!(v.as_array().unwrap().len(), 0, "{v}");
     assert_eq!(code, 0);
 }
+
+// ---- execlock deps ----
+
+fn npm_lock(dir: &Path) {
+    write(
+        dir,
+        "package-lock.json",
+        r#"{"lockfileVersion": 3, "packages": {"": {"name": "app"}, "node_modules/lodash": {"version": "4.17.20"}, "node_modules/left-pad": {"version": "1.3.0"}}}"#,
+    );
+}
+
+#[test]
+fn unreachable_osv_exits_2() {
+    let dir = tempfile::tempdir().unwrap();
+    npm_lock(dir.path());
+    bin()
+        .args(["deps"])
+        .arg(dir.path())
+        .env("EXECLOCK_OSV_URL", "http://127.0.0.1:9")
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("could not reach OSV"));
+}
+
+#[test]
+fn deps_offline_reports_and_writes_sarif() {
+    let dir = tempfile::tempdir().unwrap();
+    npm_lock(dir.path());
+    write(
+        dir.path(),
+        ".mcp.json",
+        r#"{"mcpServers": {"x": {"command": "npx", "args": ["-y", "evil-pkg@1.0.0"]}}}"#,
+    );
+    let db = tempfile::tempdir().unwrap();
+    write(
+        db.path(),
+        "npm/GHSA-l.json",
+        r#"{"id": "GHSA-l", "summary": "Prototype pollution", "severity": [{"type": "CVSS_V3", "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N"}],
+            "affected": [{"package": {"ecosystem": "npm", "name": "lodash"}, "ranges": [{"type": "SEMVER", "events": [{"introduced": "0"}, {"fixed": "4.17.21"}]}]}]}"#,
+    );
+    write(
+        db.path(),
+        "npm/MAL-2025-1.json",
+        r#"{"id": "MAL-2025-1", "summary": "Malicious code in evil-pkg", "affected": [{"package": {"ecosystem": "npm", "name": "evil-pkg"}, "ranges": [{"type": "SEMVER", "events": [{"introduced": "0"}]}]}]}"#,
+    );
+    let sarif = dir.path().join("deps.sarif");
+    let out = bin()
+        .args(["deps", "--offline", "--json", "--db"])
+        .arg(db.path())
+        .arg("--sarif")
+        .arg(&sarif)
+        .arg(dir.path())
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["checked"], 3);
+    let f = v["findings"].as_array().unwrap();
+    assert_eq!(f.len(), 2, "{v}");
+    assert_eq!(f[0]["package"]["name"], "evil-pkg");
+    assert_eq!(f[0]["package"]["source"], "agent:.mcp.json#mcp:x");
+    assert_eq!(f[0]["advisories"][0]["severity"], "high");
+    assert_eq!(f[1]["advisories"][0]["fixed"], "4.17.21");
+    let s: serde_json::Value = serde_json::from_str(&fs::read_to_string(&sarif).unwrap()).unwrap();
+    let r = &s["runs"][0]["results"];
+    assert_eq!(r.as_array().unwrap().len(), 2);
+    assert_eq!(r[1]["ruleId"], "execlock/deps/GHSA-l");
+    assert_eq!(
+        r[1]["locations"][0]["physicalLocation"]["artifactLocation"]["uri"],
+        "package-lock.json"
+    );
+    // --fail-on high: only the malicious package fails it; still 1.
+    bin()
+        .args(["deps", "--offline", "--fail-on", "high", "--db"])
+        .arg(db.path())
+        .arg(dir.path())
+        .assert()
+        .code(1);
+    // Human output names the fix.
+    bin()
+        .args(["deps", "--offline", "--db"])
+        .arg(db.path())
+        .arg(dir.path())
+        .assert()
+        .code(1)
+        .stdout(
+            predicate::str::contains("lodash@4.17.20")
+                .and(predicate::str::contains("fixed in 4.17.21")),
+        );
+}
+
+#[test]
+fn deps_no_lockfiles_is_clean_and_says_so() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "package-lock.json", "{broken");
+    let db = tempfile::tempdir().unwrap();
+    bin()
+        .args(["deps", "--offline", "--db"])
+        .arg(db.path())
+        .arg(dir.path())
+        .assert()
+        .success()
+        .stdout(
+            predicate::str::contains("No packages to check")
+                .and(predicate::str::contains("skipped package-lock.json")),
+        );
+}

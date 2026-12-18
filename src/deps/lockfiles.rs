@@ -16,7 +16,27 @@ pub enum Ecosystem {
     Packagist,
 }
 
+impl std::str::FromStr for Ecosystem {
+    type Err = String;
+    /// The OSV name, case-insensitive (`npm`, `pypi`, `crates.io`, `go`, `rubygems`, `packagist`).
+    fn from_str(s: &str) -> Result<Self, String> {
+        Ecosystem::ALL
+            .into_iter()
+            .find(|e| e.osv_name().eq_ignore_ascii_case(s) || (s.eq_ignore_ascii_case("crates") && *e == Ecosystem::CratesIo))
+            .ok_or_else(|| format!("unknown ecosystem `{s}` (one of: npm, PyPI, crates.io, Go, RubyGems, Packagist)"))
+    }
+}
+
 impl Ecosystem {
+    pub const ALL: [Ecosystem; 6] = [
+        Ecosystem::Npm,
+        Ecosystem::PyPI,
+        Ecosystem::CratesIo,
+        Ecosystem::Go,
+        Ecosystem::RubyGems,
+        Ecosystem::Packagist,
+    ];
+
     /// The ecosystem name OSV uses.
     pub fn osv_name(self) -> &'static str {
         match self {
