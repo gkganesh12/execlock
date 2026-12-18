@@ -4,7 +4,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/gkganesh12/execlock/main/install.sh | sh
 #
 # Environment:
-#   EXECLOCK_VERSION      release tag to install, e.g. v0.4.0 (default: latest)
+#   EXECLOCK_VERSION      release tag to install, e.g. v0.5.0 (default: latest)
 #   EXECLOCK_INSTALL_DIR  where to put the binary (default: $HOME/.local/bin)
 #   EXECLOCK_BASE_URL     download from here instead of GitHub (used by CI tests)
 set -eu

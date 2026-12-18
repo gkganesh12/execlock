@@ -6,18 +6,18 @@ use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 
-/// Commit of the execlock GitHub Action the workflow pins (the v0.4.0 tag). The
+/// Commit of the execlock GitHub Action the workflow pins (the v0.5.0 tag). The
 /// action only installs a release and runs `verify`; `version:` picks the binary,
 /// so this can trail the current release. Update it in the release checklist.
-pub const ACTION_SHA: &str = "da095f4a11353bce7087066fa314d5670b8f2f1e";
-pub const ACTION_TAG: &str = "v0.4.0";
+pub const ACTION_SHA: &str = "3cb0032cfadc27fdb0397c0961a3f239d35b8905";
+pub const ACTION_TAG: &str = "v0.5.0";
 const CHECKOUT: &str = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1";
 const UPLOAD_SARIF: &str =
     "github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7";
 
 pub const WORKFLOW_PATH: &str = ".github/workflows/execlock.yml";
 
-/// The release tag of this binary, e.g. `v0.4.0`.
+/// The release tag of this binary, e.g. `v0.5.0`.
 pub fn current_tag() -> String {
     format!("v{}", env!("CARGO_PKG_VERSION"))
 }

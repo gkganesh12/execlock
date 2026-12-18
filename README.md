@@ -280,16 +280,16 @@ The workflow pins every action by commit, runs `verify --frozen` and
 - uses: actions/checkout@v7
   with:
     persist-credentials: false
-- uses: gkganesh12/execlock@v0.4.0
+- uses: gkganesh12/execlock@v0.5.0
   with:
-    version: v0.4.0       # download the release binary instead of building
+    version: v0.5.0       # download the release binary instead of building
 ```
 
 ```yaml
 # .pre-commit-config.yaml
 repos:
   - repo: https://github.com/gkganesh12/execlock
-    rev: v0.4.0
+    rev: v0.5.0
     hooks:
       - id: execlock-verify
       - id: execlock-scan
