@@ -91,6 +91,32 @@ enum Cmd {
         #[arg(long, value_name = "SECS", default_value_t = 10)]
         mcp_timeout: u64,
     },
+    /// Fix what can be fixed: pin packages, narrow permissions, remove bad hooks (verified, reversible)
+    Fix {
+        #[command(flatten)]
+        target: Target,
+        /// Apply every fix that is safe to apply without asking
+        #[arg(long, conflicts_with = "id")]
+        all: bool,
+        /// Apply one fix by its id (from the list)
+        #[arg(long, value_name = "ID")]
+        id: Option<String>,
+        /// Show the diff of each fix and change nothing
+        #[arg(long)]
+        dry_run: bool,
+        /// Look up versions and digests in the package registries (npm, PyPI, Docker Hub, GHCR); uses the network
+        #[arg(long)]
+        online: bool,
+        /// Seconds to wait for each registry request with --online
+        #[arg(long, value_name = "SECS", default_value_t = 10)]
+        timeout: u64,
+        /// Apply a fix that needs approval without asking (with --id)
+        #[arg(long)]
+        yes: bool,
+        /// List the fixes as JSON
+        #[arg(long)]
+        json: bool,
+    },
     /// Set up execlock in CI
     Ci {
         #[command(subcommand)]
@@ -650,6 +676,31 @@ fn run(cli: Cli) -> Result<ExitCode> {
             );
             Ok(ExitCode::SUCCESS)
         }
+        Cmd::Fix {
+            target,
+            all,
+            id,
+            dry_run,
+            online,
+            timeout,
+            yes,
+            json,
+        } => {
+            let ctx = resolve(&target)?;
+            fix_cmd(
+                &ctx,
+                &reg,
+                FixArgs {
+                    all,
+                    id,
+                    dry_run,
+                    online,
+                    timeout,
+                    yes,
+                    json,
+                },
+            )
+        }
         Cmd::Review { target, json } => {
             let ctx = resolve(&target)?;
             let Some(mut lock) = require_lock(&ctx)? else {
@@ -1089,4 +1140,159 @@ fn print_findings(findings: &[Finding]) {
             f.message
         );
     }
+}
+
+struct FixArgs {
+    all: bool,
+    id: Option<String>,
+    dry_run: bool,
+    online: bool,
+    timeout: u64,
+    yes: bool,
+    json: bool,
+}
+
+/// Registries for `fix --online`; each can be pointed at a mirror with an
+/// `EXECLOCK_REGISTRY_*` variable (HTTPS, or plain HTTP to this machine).
+fn registries() -> Result<execlock::fix::resolve::Registries> {
+    let mut r = execlock::fix::resolve::Registries::default();
+    for (var, slot) in [
+        ("EXECLOCK_REGISTRY_NPM", &mut r.npm),
+        ("EXECLOCK_REGISTRY_PYPI", &mut r.pypi),
+        ("EXECLOCK_REGISTRY_DOCKER_AUTH", &mut r.docker_auth),
+        ("EXECLOCK_REGISTRY_DOCKER", &mut r.docker),
+        ("EXECLOCK_REGISTRY_GHCR", &mut r.ghcr),
+    ] {
+        if let Ok(v) = std::env::var(var) {
+            if !execlock::net::allowed_url(&v) {
+                bail!("{var} must be an https:// URL (or http:// to localhost)");
+            }
+            *slot = v.trim_end_matches('/').to_string();
+        }
+    }
+    Ok(r)
+}
+
+fn fix_cmd(ctx: &Ctx, reg: &Registry, a: FixArgs) -> Result<ExitCode> {
+    use execlock::fix::catalogue::{Action, Tier, catalogue};
+    use execlock::fix::engine::{ApplyOpts, Outcome, apply};
+    use std::io::IsTerminal;
+
+    let res = scan(&ctx.root, reg)?;
+    let has_lock = ctx.lock_path.exists();
+    let fixes = catalogue(&ctx.root, reg, &res, has_lock);
+    if !a.all && a.id.is_none() {
+        if a.json {
+            let list: Vec<_> = fixes
+                .iter()
+                .map(|f| serde_json::json!({"id": f.id, "path": f.path, "rule": f.rule, "tier": f.tier, "title": f.title, "manual_steps": f.manual_steps}))
+                .collect();
+            println!("{}", serde_json::to_string_pretty(&list)?);
+            return Ok(ExitCode::SUCCESS);
+        }
+        if fixes.is_empty() {
+            println!("Nothing to fix.");
+            return Ok(ExitCode::SUCCESS);
+        }
+        for (tier, heading) in [
+            (Tier::AutoSafe, "Safe to apply (fix --all):"),
+            (Tier::Approval, "Needs your approval (fix --id <ID>):"),
+            (Tier::Manual, "Do these by hand:"),
+        ] {
+            let group: Vec<_> = fixes.iter().filter(|f| f.tier == tier).collect();
+            if group.is_empty() {
+                continue;
+            }
+            println!("{heading}");
+            for f in group {
+                println!("  {}  {}", f.id, f.title);
+                if let Some(steps) = &f.manual_steps {
+                    println!("      {steps}");
+                }
+            }
+            println!();
+        }
+        println!("Nothing was changed. Add --dry-run to see each diff first.");
+        return Ok(ExitCode::SUCCESS);
+    }
+
+    let mut selected: Vec<_> = match &a.id {
+        Some(id) => {
+            let Some(f) = fixes.iter().find(|f| &f.id == id) else {
+                eprintln!("execlock: no fix with id `{id}`; run `execlock fix` to list them");
+                return Ok(ExitCode::from(2));
+            };
+            if f.tier == Tier::Approval && !a.yes && !a.dry_run {
+                if !std::io::stdin().is_terminal() {
+                    eprintln!(
+                        "execlock: this fix needs your approval; rerun with --yes to apply it"
+                    );
+                    return Ok(ExitCode::from(2));
+                }
+                print!("{}\nApply it? [y/N] ", f.title);
+                std::io::Write::flush(&mut std::io::stdout())?;
+                let mut answer = String::new();
+                std::io::stdin().read_line(&mut answer)?;
+                if !matches!(answer.trim(), "y" | "Y" | "yes") {
+                    println!("Not applied.");
+                    return Ok(ExitCode::SUCCESS);
+                }
+            }
+            vec![f.clone()]
+        }
+        None => fixes
+            .iter()
+            .filter(|f| f.tier == Tier::AutoSafe)
+            .cloned()
+            .collect(),
+    };
+    // Create agent.lock last, so it approves the fixed files.
+    selected.sort_by_key(|f| matches!(f.action, Action::CreateLock));
+    let opts = ApplyOpts {
+        dry_run: a.dry_run,
+        online: if a.online { Some(registries()?) } else { None },
+        timeout: Duration::from_secs(a.timeout),
+    };
+    let (mut changed, mut failed) = (0, 0);
+    for f in &selected {
+        if f.action == Action::CreateLock {
+            if a.dry_run {
+                println!("WOULD FIX  {}  {}", f.id, f.title);
+            } else {
+                write_lock(ctx, reg, None)?;
+                println!("FIXED      {}  {}", f.id, f.title);
+            }
+            continue;
+        }
+        match apply(&ctx.root, reg, f, &opts) {
+            Outcome::Applied { .. } => {
+                changed += 1;
+                println!("FIXED      {}  {}", f.id, f.title);
+            }
+            Outcome::WouldApply { diff } => {
+                println!("WOULD FIX  {}  {}", f.id, f.title);
+                print!("{diff}");
+            }
+            Outcome::Refused(r) => {
+                failed += 1;
+                println!("REFUSED    {}  {r}", f.id);
+            }
+            Outcome::RolledBack(r) => {
+                failed += 1;
+                println!("ROLLED BACK {}  {r} (file restored)", f.id);
+            }
+        }
+    }
+    if selected.is_empty() {
+        println!("Nothing safe to apply automatically. Run `execlock fix` to see the rest.");
+    }
+    if changed > 0 && has_lock {
+        println!("agent.lock now differs from these files; review with `execlock review`.");
+        guard_hint(&ctx.root);
+    }
+    Ok(if failed > 0 {
+        ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
+    })
 }

@@ -617,3 +617,135 @@ fn lock_in_a_guarded_folder_says_how_to_restart_the_guard() {
         .success()
         .stdout(predicate::str::contains("execlock guard install"));
 }
+
+fn fixable_repo() -> TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let r = dir.path();
+    write(
+        r,
+        ".mcp.json",
+        r#"{"mcpServers": {"acme": {"command": "npx", "args": ["-y", "@acme/srv"]}}}"#,
+    );
+    write(
+        r,
+        "package-lock.json",
+        r#"{"lockfileVersion": 3, "packages": {"node_modules/@acme/srv": {"version": "1.2.3"}}}"#,
+    );
+    write(
+        r,
+        ".claude/settings.json",
+        r#"{"enableAllProjectMcpServers": true}"#,
+    );
+    dir
+}
+
+#[test]
+fn fix_lists_by_tier_and_changes_nothing() {
+    let dir = fixable_repo();
+    let before = fs::read_to_string(dir.path().join(".mcp.json")).unwrap();
+    bin()
+        .arg("fix")
+        .arg(dir.path())
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Safe to apply (fix --all)"))
+        .stdout(predicate::str::contains("Needs your approval (fix --id"))
+        .stdout(predicate::str::contains(
+            ".mcp.json#suspicious/unpinned-package#1",
+        ));
+    assert_eq!(
+        fs::read_to_string(dir.path().join(".mcp.json")).unwrap(),
+        before
+    );
+}
+
+#[test]
+fn fix_all_dry_run_prints_diff() {
+    let dir = fixable_repo();
+    let before = fs::read_to_string(dir.path().join(".mcp.json")).unwrap();
+    bin()
+        .args(["fix", "--all", "--dry-run"])
+        .arg(dir.path())
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("WOULD FIX"))
+        .stdout(predicate::str::contains("+{\"mcpServers\": {\"acme\": {\"command\": \"npx\", \"args\": [\"-y\", \"@acme/srv@1.2.3\"]}}}"));
+    assert_eq!(
+        fs::read_to_string(dir.path().join(".mcp.json")).unwrap(),
+        before
+    );
+}
+
+#[test]
+fn fix_all_applies_safe_only() {
+    let dir = fixable_repo();
+    lock(dir.path());
+    bin()
+        .args(["fix", "--all"])
+        .arg(dir.path())
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("FIXED"))
+        .stdout(predicate::str::contains("execlock review"));
+    assert!(
+        fs::read_to_string(dir.path().join(".mcp.json"))
+            .unwrap()
+            .contains("@acme/srv@1.2.3")
+    );
+    assert!(
+        fs::read_to_string(dir.path().join(".claude/settings.json"))
+            .unwrap()
+            .contains("true")
+    );
+}
+
+#[test]
+fn fix_id_approval_needs_yes_without_tty() {
+    let dir = fixable_repo();
+    let id = ".claude/settings.json#config/mcp-project-autostart#1";
+    bin()
+        .args(["fix", "--id", id])
+        .arg(dir.path())
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("--yes"));
+    assert!(
+        fs::read_to_string(dir.path().join(".claude/settings.json"))
+            .unwrap()
+            .contains("true")
+    );
+    bin()
+        .args(["fix", "--id", id, "--yes"])
+        .arg(dir.path())
+        .assert()
+        .success();
+    assert!(
+        fs::read_to_string(dir.path().join(".claude/settings.json"))
+            .unwrap()
+            .contains("false")
+    );
+}
+
+#[test]
+fn fix_online_unreachable_refuses() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        ".mcp.json",
+        r#"{"mcpServers": {"acme": {"command": "npx", "args": ["-y", "@acme/srv"]}}}"#,
+    );
+    lock(dir.path());
+    bin()
+        .args(["fix", "--all", "--online", "--timeout", "2"])
+        .arg(dir.path())
+        .env("EXECLOCK_REGISTRY_NPM", "http://127.0.0.1:9")
+        .assert()
+        .code(1)
+        .stdout(predicate::str::contains("REFUSED"))
+        .stdout(predicate::str::contains("registry"));
+    assert!(
+        !fs::read_to_string(dir.path().join(".mcp.json"))
+            .unwrap()
+            .contains("@acme/srv@")
+    );
+}
