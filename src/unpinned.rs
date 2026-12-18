@@ -106,6 +106,47 @@ pub fn unpinned_refs(entries: &[ExecEntry]) -> Vec<UnpinnedRef> {
         .collect()
 }
 
+/// Registry packages the entries run at an exact version, as
+/// `(trigger, kind, name, version)`: what `deps` checks for advisories.
+pub fn pinned_packages(entries: &[ExecEntry]) -> Vec<(String, PkgKind, String, String)> {
+    let mut out = Vec::new();
+    for e in entries {
+        let mut seen = HashSet::new();
+        for line in e.exec_text.lines() {
+            for f in fetches_in_line(line) {
+                if f.kind == Kind::Image
+                    || is_git(&f.spec)
+                    || is_local(&f.spec)
+                    || f.spec.contains("://")
+                    || !pinned(&f)
+                    || !seen.insert(f.spec.clone())
+                {
+                    continue;
+                }
+                let version = match f.kind {
+                    Kind::Npm => {
+                        npm_version(&f.spec).map(|v| v.trim_start_matches(['v', '=']).to_string())
+                    }
+                    _ => strip_extras(&f.spec)
+                        .rsplit(['=', '@'])
+                        .next()
+                        .map(|v| v.trim().to_string()),
+                };
+                let Some(version) = version.filter(|v| !v.is_empty()) else {
+                    continue;
+                };
+                let kind = if f.kind == Kind::Npm {
+                    PkgKind::Npm
+                } else {
+                    PkgKind::Python
+                };
+                out.push((e.trigger.clone(), kind, base_name(&f.spec, f.kind), version));
+            }
+        }
+    }
+    out
+}
+
 /// `ghcr.io/o/img:1.2` → `ghcr.io/o/img`; a registry port is kept.
 fn image_name(spec: &str) -> String {
     let no_digest = spec.split('@').next().unwrap_or(spec);

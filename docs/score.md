@@ -11,7 +11,7 @@ execlock score --json             # value, deductions, notes, weights_version
 execlock score --badge badge.json # also write a shields.io endpoint file
 ```
 
-## Deductions (weights version 1)
+## Deductions (weights version 2)
 
 | Deduction | Points | Fix |
 |---|---|---|
@@ -22,6 +22,9 @@ execlock score --badge badge.json # also write a shields.io endpoint file
 | Remote MCP server over plain HTTP | 5 each, at most 10 | use `https://` |
 | Other medium finding | 5 each, at most 10 | `execlock scan` |
 | Package fetched without an exact version | 2 each, at most 10 | `execlock fix --all` |
+| Secret committed in the working tree (medium or high) | 10 each, at most 30 | `execlock secrets`; rotate, then remove |
+| High dependency advisory (`execlock audit` only) | 8 each, at most 24 | `execlock deps`; upgrade |
+| Medium dependency advisory (`execlock audit` only) | 3 each, at most 12 | `execlock deps`; upgrade |
 | Project MCP servers start without a prompt | 3 | `execlock fix` |
 | No `agent.lock` | 10 | `execlock lock` |
 | Files differ from `agent.lock` | 10 | `execlock review` |

@@ -29,3 +29,14 @@ regexes = [
   '''a8f3c91d7e2b4[0-9a-f]+''',
   '''hunter2secretpw''',
 ]
+
+[[allowlists]]
+description = "Secrets eval: the PEM header the corpus generator fills at test time"
+condition = "AND"
+paths = [
+  '''^tests/secrets_corpus\.rs$''',
+]
+regexTarget = "line"
+regexes = [
+  '''-----BEGIN OPENSSH PRIVATE KEY-----\\n\{\}\\n''',
+]

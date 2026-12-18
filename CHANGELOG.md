@@ -6,6 +6,41 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-18
+
+### Added
+
+- `execlock secrets`: committed tokens, keys and passwords in the working tree,
+  the staged changes (`--staged`, also as the `execlock-secrets` pre-commit
+  hook) or the whole git history (`--history`, `--since REF`), with 17 rules,
+  baselines, JSON and SARIF. Values are never printed: findings carry a
+  4-character preview and a fingerprint. git runs read-only, with fsmonitor,
+  external diff drivers, textconv and signature checks turned off.
+- `execlock deps`: OSV advisories, including malicious-package reports (`MAL-`,
+  always high), for eleven lockfile formats (npm, pnpm, yarn v1 and Berry, bun,
+  Cargo, uv, poetry, requirements.txt, go.mod, Gemfile.lock, composer.lock) and
+  for packages that agent configs run at an exact version. Online by default;
+  `deps update-db` downloads OSV's exports for `--offline` use. An unanswered
+  query is an error, never "no advisories".
+- `execlock sbom`: a CycloneDX 1.6 bill of materials with libraries (purls), MCP
+  servers as services (endpoint, packages, env names, config and tool hashes)
+  and auto-run files with their SHA-256. Reproducible with `SOURCE_DATE_EPOCH`;
+  validated against the official schema in tests.
+- `execlock audit`: scan, `agent.lock` drift, secrets, dependencies and score in
+  one report, one exit code (2 if a part could not run) and one SARIF file with
+  a run per part. The GitHub Action has `mode: audit` and `fail-on` inputs.
+- Evidence: a labelled secrets corpus measured against gitleaks 8.30.1, a
+  lockfile corpus measured against osv-scanner 2.8.0 (identical advisory IDs),
+  and a false-positive check of `secrets` on the 1,100 real-world config files.
+
+### Changed
+
+- Score weights version 2: committed secrets (10 each, at most 30) count in
+  `score`; dependency advisories (high 8, at most 24; medium 3, at most 12)
+  count in `audit`. A CI job running `execlock audit` counts as verifying.
+- An MCP server that exits before reading its input is reported as closed
+  instead of as a broken pipe.
+
 ## [0.4.0] - 2026-12-18
 
 ### Added

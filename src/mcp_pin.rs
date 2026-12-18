@@ -163,9 +163,15 @@ struct LineRpc<'a> {
 
 impl LineRpc<'_> {
     fn send(&mut self, v: &Value) -> Result<()> {
-        writeln!(self.w, "{v}")?;
-        self.w.flush()?;
-        Ok(())
+        let sent = writeln!(self.w, "{v}").and_then(|()| self.w.flush());
+        match sent {
+            // The server exited (or closed stdin) before reading: say that, not
+            // "Broken pipe", which depends on how fast the server quit.
+            Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => {
+                bail!("server closed its input before the request was sent")
+            }
+            r => Ok(r?),
+        }
     }
 }
 
@@ -769,6 +775,25 @@ mod tests {
     }
 
     #[cfg(unix)]
+    /// A server that exits before reading its input: the write fails with a
+    /// broken pipe, which must read like the server closing, not an OS error.
+    #[test]
+    fn server_gone_before_write_says_closed() {
+        struct Gone;
+        impl Write for Gone {
+            fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+                Err(std::io::ErrorKind::BrokenPipe.into())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let e = probe_session(std::io::Cursor::new(Vec::new()), Gone)
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("closed") && !e.contains("os error"), "{e}");
+    }
+
     #[test]
     fn non_json_output_is_skipped() {
         let dir = tempfile::tempdir().unwrap();

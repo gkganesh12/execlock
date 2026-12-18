@@ -1,7 +1,7 @@
 # How `execlock score` counts. Every point lost is one of these, listed in the
 # output with what to run. Changing a weight changes the score, so the version
 # goes up with any change and is printed in JSON output.
-version = 1
+version = 2
 
 no_lock = 10          # nothing is pinned, so nothing can drift
 drift = 10            # files differ from agent.lock
@@ -16,3 +16,6 @@ literal_secret = { each = 8, cap = 16 }
 remote_insecure = { each = 5, cap = 10 }
 other_medium = { each = 5, cap = 10 }
 unpinned_package = { each = 2, cap = 10 }
+committed_secret = { each = 10, cap = 30 }  # medium/high, from `execlock secrets`
+dep_high = { each = 8, cap = 24 }           # high advisories (`execlock audit` only)
+dep_medium = { each = 3, cap = 12 }         # medium advisories (`execlock audit` only)

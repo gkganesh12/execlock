@@ -196,7 +196,7 @@ static SECRET_KEY: LazyLock<Regex> = LazyLock::new(|| {
     .unwrap()
 });
 
-fn is_reference_or_placeholder(val: &str) -> bool {
+pub(crate) fn is_reference_or_placeholder(val: &str) -> bool {
     let t = val.trim();
     let lower = t.to_ascii_lowercase();
     // `YOUR_API_KEY_HERE`; an access key id like `AKIA...` has no underscore.

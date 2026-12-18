@@ -45,6 +45,22 @@ pub mod testserver {
 
     /// Serve until the test process ends. Returns `http://127.0.0.1:<port>`.
     pub fn serve(routes: HashMap<String, Reply>) -> String {
+        serve_fn(move |_, path, _| match routes.get(path) {
+            Some(r) => Reply {
+                status: r.status,
+                headers: r.headers.clone(),
+                body: r.body.clone(),
+            },
+            None => Reply {
+                status: 404,
+                headers: vec![],
+                body: b"not found".to_vec(),
+            },
+        })
+    }
+
+    /// Like `serve`, answering with `f(method, path, body)`.
+    pub fn serve_fn(f: impl Fn(&str, &str, &[u8]) -> Reply + Send + 'static) -> String {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", l.local_addr().unwrap());
         std::thread::spawn(move || {
@@ -70,12 +86,8 @@ pub mod testserver {
                 let mut parts = first.split_whitespace();
                 let method = parts.next().unwrap_or("");
                 let path = parts.next().unwrap_or("").to_string();
-                let not_found = Reply {
-                    status: 404,
-                    headers: vec![],
-                    body: b"not found".to_vec(),
-                };
-                let rep = routes.get(&path).unwrap_or(&not_found);
+                let rep = f(method, &path, &body);
+                let rep = &rep;
                 let mut out = format!(
                     "HTTP/1.1 {} X\r\nContent-Length: {}\r\nConnection: close\r\n",
                     rep.status,

@@ -14,3 +14,10 @@
   language: rust
   pass_filenames: false
   always_run: true
+- id: execlock-secrets
+  name: execlock secrets
+  description: Fail when staged changes add a token, key or password (offline; values are never printed).
+  entry: execlock secrets --staged
+  language: rust
+  pass_filenames: false
+  always_run: true

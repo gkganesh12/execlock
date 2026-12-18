@@ -771,7 +771,7 @@ fn score_json_and_badge() {
         .map(|d| d["points"].as_u64().unwrap())
         .sum();
     assert_eq!(v["value"].as_u64().unwrap(), 100 - total);
-    assert_eq!(v["weights_version"], 1);
+    assert_eq!(v["weights_version"], 2);
     let b: serde_json::Value = serde_json::from_str(&fs::read_to_string(&badge).unwrap()).unwrap();
     assert_eq!(b["message"], format!("{}/100", v["value"]));
     bin()
@@ -842,5 +842,554 @@ fn score_uses_the_given_lockfile() {
     assert!(
         !v["deductions"].to_string().contains("no agent.lock"),
         "{v}"
+    );
+}
+
+// ---- execlock secrets ----
+
+/// A fake GitHub token, built at run time so no literal key is in the source.
+fn fake_gh(n: u8) -> String {
+    format!(
+        "ghp_R7mK2pQ9xV4tL8wN3zB6R7mK2pQ9xV4tL8w{}",
+        (b'A' + n) as char
+    )
+}
+
+fn git_out(root: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .args([
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "init.defaultBranch=main",
+        ])
+        .arg("-C")
+        .arg(root)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
+fn secrets_json(root: &Path, extra: &[&str]) -> (i32, serde_json::Value, String) {
+    let out = bin()
+        .arg("secrets")
+        .args(extra)
+        .arg("--json")
+        .arg(root)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+    let v = serde_json::from_str(&stdout)
+        .unwrap_or_else(|e| panic!("{e}: {stdout} {}", String::from_utf8_lossy(&out.stderr)));
+    (out.status.code().unwrap(), v, stdout)
+}
+
+#[test]
+fn tree_finds_and_redacts() {
+    let dir = tempfile::tempdir().unwrap();
+    let tok = fake_gh(0);
+    write(
+        dir.path(),
+        "config/app.env",
+        &format!("NAME=x\nGH_TOKEN={tok}\n"),
+    );
+    let (code, v, raw) = secrets_json(dir.path(), &[]);
+    assert_eq!(code, 1);
+    assert_eq!(v[0]["path"], "config/app.env");
+    assert_eq!(v[0]["line"], 2);
+    assert_eq!(v[0]["rule"], "github-token");
+    assert_eq!(v[0]["preview"], "ghp_…");
+    assert!(!raw.contains(&tok[4..]));
+    let human = bin().arg("secrets").arg(dir.path()).output().unwrap();
+    assert!(!String::from_utf8_lossy(&human.stdout).contains(&tok[4..]));
+    assert!(String::from_utf8_lossy(&human.stdout).contains("config/app.env:2"));
+}
+
+#[test]
+fn staged_only_added_lines() {
+    let dir = tempfile::tempdir().unwrap();
+    let r = dir.path();
+    git_out(r, &["init", "-q"]);
+    write(r, "a.txt", &format!("old={}\n", fake_gh(1)));
+    git_out(r, &["add", "."]);
+    git_out(r, &["commit", "-qm", "one"]);
+    write(r, "a.txt", &format!("old={}\nplain line\n", fake_gh(1)));
+    write(r, "b.txt", &format!("x\ny\nnew={}\n", fake_gh(2)));
+    git_out(r, &["add", "."]);
+    let (code, v, _) = secrets_json(r, &["--staged"]);
+    assert_eq!(code, 1);
+    let found: Vec<(String, u64)> = v
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| {
+            (
+                f["path"].as_str().unwrap().to_string(),
+                f["line"].as_u64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(found, [("b.txt".to_string(), 3)]);
+}
+
+#[test]
+fn history_reports_introducing_commit_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let r = dir.path();
+    git_out(r, &["init", "-q"]);
+    let tok = fake_gh(3);
+    write(r, "k.txt", &format!("a\nKEY={tok}\n"));
+    git_out(r, &["add", "."]);
+    git_out(r, &["commit", "-qm", "add key"]);
+    let first = git_out(r, &["rev-parse", "HEAD"]);
+    write(r, "k.txt", &format!("a\nKEY={tok} # still here\n"));
+    git_out(r, &["commit", "-qam", "touch the key line"]);
+    let second = git_out(r, &["rev-parse", "HEAD"]);
+    write(r, "k.txt", "a\n");
+    git_out(r, &["commit", "-qam", "remove key"]);
+    let (_, now, _) = secrets_json(r, &[]);
+    assert_eq!(now.as_array().unwrap().len(), 0, "{now}");
+    let (code, v, raw) = secrets_json(r, &["--history"]);
+    assert_eq!(code, 1);
+    let all = v.as_array().unwrap();
+    assert_eq!(all.len(), 1, "{v}");
+    assert_eq!(all[0]["commit"], first.as_str());
+    assert_eq!(all[0]["path"], "k.txt");
+    assert!(!raw.contains(&tok[4..]));
+    // --since limits the walk: after `first`, the second commit rewrote the
+    // key's line (so it is reported there); after `second`, only the removal.
+    let (_, since, _) = secrets_json(r, &["--history", "--since", &first]);
+    assert_eq!(since[0]["commit"], second.as_str(), "{since}");
+    let (_, after, _) = secrets_json(r, &["--history", "--since", &second]);
+    assert_eq!(after.as_array().unwrap().len(), 0, "{after}");
+}
+
+/// A repository's own config must not make `--history` run a program: with
+/// `log.showSignature`, `git log` calls `gpg.program` on every signed commit.
+#[cfg(unix)]
+#[test]
+fn history_does_not_run_repo_gpg_program() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let r = dir.path().join("repo");
+    fs::create_dir(&r).unwrap();
+    let exe = |name: &str, body: &str| {
+        let p = dir.path().join(name);
+        fs::write(&p, body).unwrap();
+        fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+        p.to_string_lossy().into_owned()
+    };
+    let signer = exe(
+        "sign.sh",
+        "#!/bin/sh\ncat >/dev/null\necho '[GNUPG:] SIG_CREATED ' >&2\nprintf -- '-----BEGIN PGP SIGNATURE-----\\n\\nAAAA\\n-----END PGP SIGNATURE-----\\n'\n",
+    );
+    let mark = dir.path().join("ran");
+    let marker = exe(
+        "mark.sh",
+        &format!("#!/bin/sh\ntouch '{}'\n", mark.display()),
+    );
+    git_out(&r, &["init", "-q"]);
+    write(&r, "k.txt", &format!("KEY={}\n", fake_gh(7)));
+    git_out(&r, &["add", "."]);
+    git_out(
+        &r,
+        &[
+            "-c",
+            &format!("gpg.program={signer}"),
+            "-c",
+            "user.signingkey=t",
+            "commit",
+            "-qS",
+            "-m",
+            "signed",
+        ],
+    );
+    git_out(&r, &["config", "log.showSignature", "true"]);
+    git_out(&r, &["config", "gpg.program", &marker]);
+    // Sanity: plain `git log` in this repo does run the marker.
+    git_out(&r, &["log", "-1"]);
+    assert!(mark.exists(), "test setup: git log should call gpg.program");
+    fs::remove_file(&mark).unwrap();
+    let (code, v, _) = secrets_json(&r, &["--history"]);
+    assert_eq!(code, 1, "{v}");
+    assert!(
+        !mark.exists(),
+        "execlock secrets --history ran the repository's gpg.program"
+    );
+}
+
+/// Repository config that changes diff prefixes must not change reported paths.
+#[test]
+fn history_ignores_repo_diff_prefix_config() {
+    let dir = tempfile::tempdir().unwrap();
+    let r = dir.path();
+    git_out(r, &["init", "-q"]);
+    git_out(r, &["config", "diff.noprefix", "true"]);
+    write(r, "b/k.txt", &format!("KEY={}\n", fake_gh(8)));
+    git_out(r, &["add", "."]);
+    git_out(r, &["commit", "-qm", "key"]);
+    let (_, v, _) = secrets_json(r, &["--history"]);
+    assert_eq!(v[0]["path"], "b/k.txt", "{v}");
+    write(
+        r,
+        "b/k.txt",
+        &format!("KEY={}\nK2={}\n", fake_gh(8), fake_gh(9)),
+    );
+    git_out(r, &["add", "."]);
+    let (_, s, _) = secrets_json(r, &["--staged"]);
+    assert_eq!(s[0]["path"], "b/k.txt", "{s}");
+}
+
+#[test]
+fn baseline_suppresses() {
+    let dir = tempfile::tempdir().unwrap();
+    let tok = fake_gh(4);
+    write(dir.path(), "a.env", &format!("T={tok}\n"));
+    let base = dir.path().join("secrets-baseline.json");
+    bin()
+        .args(["secrets", "--write-baseline"])
+        .arg(&base)
+        .arg(dir.path())
+        .assert()
+        .success();
+    let text = fs::read_to_string(&base).unwrap();
+    assert!(!text.contains(&tok[4..]));
+    bin()
+        .args(["secrets", "--baseline"])
+        .arg(&base)
+        .arg(dir.path())
+        .assert()
+        .success();
+    write(dir.path(), "b.env", &format!("T={}\n", fake_gh(5)));
+    bin()
+        .args(["secrets", "--baseline"])
+        .arg(&base)
+        .arg(dir.path())
+        .assert()
+        .code(1);
+}
+
+#[test]
+fn sarif_has_no_secret_value() {
+    let dir = tempfile::tempdir().unwrap();
+    let tok = fake_gh(6);
+    write(dir.path(), "a.env", &format!("T={tok}\n"));
+    let sarif = dir.path().join("out.sarif");
+    bin()
+        .args(["secrets", "--sarif"])
+        .arg(&sarif)
+        .arg(dir.path())
+        .assert()
+        .code(1);
+    let text = fs::read_to_string(&sarif).unwrap();
+    assert!(!text.contains(&tok[4..]));
+    let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(v["version"], "2.1.0");
+    assert_eq!(
+        v["runs"][0]["results"][0]["ruleId"],
+        "execlock/secrets/github-token"
+    );
+    assert_eq!(
+        v["runs"][0]["results"][0]["locations"][0]["physicalLocation"]["region"]["startLine"],
+        1
+    );
+}
+
+#[test]
+fn binary_and_large_files_skipped() {
+    let dir = tempfile::tempdir().unwrap();
+    let tok = fake_gh(7);
+    let mut bin_bytes = b"\x00\x01binary".to_vec();
+    bin_bytes.extend(format!("T={tok}\n").as_bytes());
+    fs::write(dir.path().join("blob.bin"), bin_bytes).unwrap();
+    let mut big = "x".repeat(3 * 1024 * 1024);
+    big.push_str(&format!("\nT={tok}\n"));
+    fs::write(dir.path().join("big.txt"), big).unwrap();
+    write(dir.path(), "node_modules/p/x.env", &format!("T={tok}\n"));
+    let (code, v, _) = secrets_json(dir.path(), &[]);
+    assert_eq!(v.as_array().unwrap().len(), 0, "{v}");
+    assert_eq!(code, 0);
+}
+
+// ---- execlock deps ----
+
+fn npm_lock(dir: &Path) {
+    write(
+        dir,
+        "package-lock.json",
+        r#"{"lockfileVersion": 3, "packages": {"": {"name": "app"}, "node_modules/lodash": {"version": "4.17.20"}, "node_modules/left-pad": {"version": "1.3.0"}}}"#,
+    );
+}
+
+#[test]
+fn unreachable_osv_exits_2() {
+    let dir = tempfile::tempdir().unwrap();
+    npm_lock(dir.path());
+    bin()
+        .args(["deps"])
+        .arg(dir.path())
+        .env("EXECLOCK_OSV_URL", "http://127.0.0.1:9")
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("could not reach OSV"));
+}
+
+#[test]
+fn deps_offline_reports_and_writes_sarif() {
+    let dir = tempfile::tempdir().unwrap();
+    npm_lock(dir.path());
+    write(
+        dir.path(),
+        ".mcp.json",
+        r#"{"mcpServers": {"x": {"command": "npx", "args": ["-y", "evil-pkg@1.0.0"]}}}"#,
+    );
+    let db = tempfile::tempdir().unwrap();
+    write(
+        db.path(),
+        "npm/GHSA-l.json",
+        r#"{"id": "GHSA-l", "summary": "Prototype pollution", "severity": [{"type": "CVSS_V3", "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N"}],
+            "affected": [{"package": {"ecosystem": "npm", "name": "lodash"}, "ranges": [{"type": "SEMVER", "events": [{"introduced": "0"}, {"fixed": "4.17.21"}]}]}]}"#,
+    );
+    write(
+        db.path(),
+        "npm/MAL-2025-1.json",
+        r#"{"id": "MAL-2025-1", "summary": "Malicious code in evil-pkg", "affected": [{"package": {"ecosystem": "npm", "name": "evil-pkg"}, "ranges": [{"type": "SEMVER", "events": [{"introduced": "0"}]}]}]}"#,
+    );
+    let sarif = dir.path().join("deps.sarif");
+    let out = bin()
+        .args(["deps", "--offline", "--json", "--db"])
+        .arg(db.path())
+        .arg("--sarif")
+        .arg(&sarif)
+        .arg(dir.path())
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["checked"], 3);
+    let f = v["findings"].as_array().unwrap();
+    assert_eq!(f.len(), 2, "{v}");
+    assert_eq!(f[0]["package"]["name"], "evil-pkg");
+    assert_eq!(f[0]["package"]["source"], "agent:.mcp.json#mcp:x");
+    assert_eq!(f[0]["advisories"][0]["severity"], "high");
+    assert_eq!(f[1]["advisories"][0]["fixed"], "4.17.21");
+    let s: serde_json::Value = serde_json::from_str(&fs::read_to_string(&sarif).unwrap()).unwrap();
+    let r = &s["runs"][0]["results"];
+    assert_eq!(r.as_array().unwrap().len(), 2);
+    assert_eq!(r[1]["ruleId"], "execlock/deps/GHSA-l");
+    assert_eq!(
+        r[1]["locations"][0]["physicalLocation"]["artifactLocation"]["uri"],
+        "package-lock.json"
+    );
+    // --fail-on high: only the malicious package fails it; still 1.
+    bin()
+        .args(["deps", "--offline", "--fail-on", "high", "--db"])
+        .arg(db.path())
+        .arg(dir.path())
+        .assert()
+        .code(1);
+    // Human output names the fix.
+    bin()
+        .args(["deps", "--offline", "--db"])
+        .arg(db.path())
+        .arg(dir.path())
+        .assert()
+        .code(1)
+        .stdout(
+            predicate::str::contains("lodash@4.17.20")
+                .and(predicate::str::contains("fixed in 4.17.21")),
+        );
+}
+
+#[test]
+fn deps_no_lockfiles_is_clean_and_says_so() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "package-lock.json", "{broken");
+    let db = tempfile::tempdir().unwrap();
+    bin()
+        .args(["deps", "--offline", "--db"])
+        .arg(db.path())
+        .arg(dir.path())
+        .assert()
+        .success()
+        .stdout(
+            predicate::str::contains("No packages to check")
+                .and(predicate::str::contains("skipped package-lock.json")),
+        );
+}
+
+#[test]
+fn sbom_cli_writes_cyclonedx() {
+    let dir = tempfile::tempdir().unwrap();
+    npm_lock(dir.path());
+    let out = dir.path().join("bom.json");
+    bin()
+        .args(["sbom", "-o"])
+        .arg(&out)
+        .arg(dir.path())
+        .env("SOURCE_DATE_EPOCH", "1765000000")
+        .assert()
+        .success()
+        .stderr(predicate::str::contains("2 components"));
+    let v: serde_json::Value = serde_json::from_str(&fs::read_to_string(&out).unwrap()).unwrap();
+    assert_eq!(v["specVersion"], "1.6");
+    assert_eq!(v["metadata"]["timestamp"], "2025-12-06T05:46:40Z");
+    let first = fs::read_to_string(&out).unwrap();
+    bin()
+        .args(["sbom", "-o"])
+        .arg(&out)
+        .arg(dir.path())
+        .env("SOURCE_DATE_EPOCH", "1765000000")
+        .assert()
+        .success();
+    assert_eq!(
+        first,
+        fs::read_to_string(&out).unwrap(),
+        "same input and SOURCE_DATE_EPOCH: same bytes"
+    );
+}
+
+// ---- execlock audit ----
+
+fn audit_project() -> (TempDir, TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    npm_lock(dir.path());
+    write(
+        dir.path(),
+        ".mcp.json",
+        r#"{"mcpServers": {"x": {"command": "npx", "args": ["-y", "some-srv"]}}}"#,
+    );
+    write(dir.path(), "deploy.env", &format!("TOKEN={}\n", fake_gh(9)));
+    let db = tempfile::tempdir().unwrap();
+    write(
+        db.path(),
+        "npm/GHSA-l.json",
+        r#"{"id": "GHSA-l", "summary": "Prototype pollution", "affected": [{"package": {"ecosystem": "npm", "name": "lodash"}, "ranges": [{"type": "SEMVER", "events": [{"introduced": "0"}, {"fixed": "4.17.21"}]}]}]}"#,
+    );
+    (dir, db)
+}
+
+#[test]
+fn audit_runs_all_sections() {
+    let (dir, db) = audit_project();
+    let out = bin()
+        .args(["audit", "--offline", "--db"])
+        .arg(db.path())
+        .arg(dir.path())
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    for section in [
+        "Auto-run files",
+        "agent.lock",
+        "Secrets",
+        "Dependencies",
+        "Score",
+    ] {
+        assert!(text.contains(section), "missing {section}: {text}");
+    }
+    assert!(text.contains("no agent.lock"), "{text}");
+    assert!(
+        text.contains("deploy.env:1") && text.contains("GHSA-l") && text.contains("/100"),
+        "{text}"
+    );
+    assert!(!text.contains(&fake_gh(9)[4..]), "{text}");
+    let j = bin()
+        .args(["audit", "--offline", "--json", "--db"])
+        .arg(db.path())
+        .arg(dir.path())
+        .output()
+        .unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&j.stdout).unwrap();
+    assert!(
+        v["scan"]["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["rule"] == "suspicious/unpinned-package")
+    );
+    assert!(v["verify"].is_null());
+    assert_eq!(v["secrets"][0]["rule"], "github-token");
+    assert_eq!(v["deps"]["findings"][0]["advisories"][0]["id"], "GHSA-l");
+    let score = v["score"]["value"].as_u64().unwrap();
+    assert!(score < 100);
+    assert!(
+        v["score"]["deductions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["what"].as_str().unwrap().contains("dependency advisor"))
+    );
+}
+
+#[test]
+fn audit_sarif_has_runs_per_part() {
+    let (dir, db) = audit_project();
+    let sarif = dir.path().join("audit.sarif");
+    bin()
+        .args(["audit", "--offline", "--db"])
+        .arg(db.path())
+        .arg("--sarif")
+        .arg(&sarif)
+        .arg(dir.path())
+        .assert()
+        .code(1);
+    let v: serde_json::Value = serde_json::from_str(&fs::read_to_string(&sarif).unwrap()).unwrap();
+    let runs = v["runs"].as_array().unwrap();
+    let ids: Vec<&str> = runs
+        .iter()
+        .map(|r| r["automationDetails"]["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        ids,
+        ["execlock/scan/", "execlock/secrets/", "execlock/deps/"]
+    );
+    assert!(
+        runs.iter()
+            .all(|r| !r["results"].as_array().unwrap().is_empty())
+    );
+    assert!(
+        !fs::read_to_string(&sarif)
+            .unwrap()
+            .contains(&fake_gh(9)[4..])
+    );
+}
+
+#[test]
+fn audit_offline_without_db_says_so() {
+    let (dir, _) = audit_project();
+    let empty = tempfile::tempdir().unwrap();
+    let out = bin()
+        .args(["audit", "--offline", "--db"])
+        .arg(empty.path())
+        .arg(dir.path())
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    // The other parts still run; the audit is incomplete, so it is not a pass.
+    assert_eq!(out.status.code(), Some(2), "{text}");
+    assert!(
+        text.contains("Secrets") && text.contains("deploy.env:1"),
+        "{text}"
+    );
+    assert!(
+        text.contains("not checked") && text.contains("update-db"),
+        "{text}"
     );
 }
