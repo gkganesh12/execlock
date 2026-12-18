@@ -304,7 +304,7 @@ fn dry_run_changes_nothing() {
             ..opts()
         },
     ) {
-        Outcome::WouldApply { diff } => assert!(
+        Outcome::WouldApply { diff, .. } => assert!(
             diff.contains("+") && diff.contains("@acme/srv@1.2.3"),
             "{diff}"
         ),
@@ -329,4 +329,94 @@ fn events_logged_without_values() {
     let log = fs::read_to_string(d.path().join(".execlock/events.jsonl")).unwrap();
     assert!(log.contains("\"fix.apply\""), "{log}");
     assert!(log.contains("suspicious/unpinned-package"));
+    // The original is kept, so the fix can be undone.
+    let ev: serde_json::Value = log
+        .lines()
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .find(|v: &serde_json::Value| v["event"] == "fix.apply")
+        .unwrap();
+    let sha = ev["before_sha256"]
+        .as_str()
+        .expect("before_sha256 in fix.apply");
+    let store = execlock::store::Store::open(d.path()).unwrap();
+    assert_eq!(
+        store.get(sha).unwrap(),
+        br#"{"mcpServers": {"a": {"command": "npx", "args": ["-y", "@acme/srv"]}}}"#.to_vec()
+    );
+}
+
+#[test]
+fn url_and_credential_specs_are_manual() {
+    let before = r#"{"mcpServers": {"a": {"command": "npx", "args": ["-y", "https://user:hunter2secretpw@example.com/pkg.tgz"]}, "b": {"command": "npx", "args": ["-y", "https://example.com/pkg2.tgz"]}}}"#;
+    let d = repo(&[(".mcp.json", before)]);
+    let reg = Registry::builtin();
+    let pins: Vec<Fix> = fixes(d.path())
+        .into_iter()
+        .filter(|f| f.rule == "suspicious/unpinned-package")
+        .collect();
+    assert_eq!(pins.len(), 2, "{pins:?}");
+    for f in &pins {
+        assert_eq!(f.tier, Tier::Manual, "{f:?}");
+        assert!(!format!("{f:?}").contains("hunter2secretpw"), "{f:?}");
+        assert!(matches!(
+            apply(d.path(), &reg, f, &opts()),
+            Outcome::Refused(_)
+        ));
+    }
+    assert_eq!(
+        fs::read_to_string(d.path().join(".mcp.json")).unwrap(),
+        before
+    );
+    let log = fs::read_to_string(d.path().join(".execlock/events.jsonl")).unwrap_or_default();
+    assert!(!log.contains("hunter2secretpw"), "{log}");
+}
+
+#[test]
+fn dry_run_diff_shows_no_surrounding_secrets() {
+    let before = r#"{"mcpServers": {"a": {"command": "npx", "args": ["-y", "@acme/srv"], "env": {"ACME_API_KEY": "a8f3c91d7e2b4056b1c9d8e7f6a5b4c3"}}}}"#;
+    let d = repo(&[(".mcp.json", before), ("package-lock.json", LOCK)]);
+    let reg = Registry::builtin();
+    let f = fixes(d.path())
+        .into_iter()
+        .find(|f| f.rule == "suspicious/unpinned-package")
+        .unwrap();
+    match apply(
+        d.path(),
+        &reg,
+        &f,
+        &ApplyOpts {
+            dry_run: true,
+            ..opts()
+        },
+    ) {
+        Outcome::WouldApply { diff, change } => {
+            assert!(diff.contains("+@acme/srv@1.2.3"), "{diff}");
+            assert!(!diff.contains("a8f3c91d"), "{diff}");
+            assert_eq!(change, "`@acme/srv` -> `@acme/srv@1.2.3`");
+        }
+        o => panic!("{o:?}"),
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn file_mode_is_kept() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = repo(&[
+        (
+            ".mcp.json",
+            r#"{"mcpServers": {"a": {"command": "npx", "args": ["-y", "@acme/srv"]}}}"#,
+        ),
+        ("package-lock.json", LOCK),
+    ]);
+    let p = d.path().join(".mcp.json");
+    fs::set_permissions(&p, fs::Permissions::from_mode(0o600)).unwrap();
+    assert!(matches!(
+        run(d.path(), "suspicious/unpinned-package"),
+        Outcome::Applied { .. }
+    ));
+    assert_eq!(
+        fs::metadata(&p).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
 }

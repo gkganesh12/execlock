@@ -9,6 +9,7 @@ use serde_json::json;
 use crate::fix::catalogue::{Action, Fix, Target};
 use crate::fix::jsonspan::{self, Seg};
 use crate::fix::resolve::{Registries, resolve};
+use crate::hash::redact;
 use crate::model::{Finding, Severity};
 use crate::registry::Registry;
 use crate::store::Store;
@@ -23,26 +24,50 @@ pub struct ApplyOpts {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
-    Applied { diff: String },
-    WouldApply { diff: String },
+    /// `change` is the edited token, `` `old` -> `new` ``; `before_sha256` names
+    /// the original bytes, kept in `.execlock/`.
+    Applied {
+        diff: String,
+        change: String,
+        before_sha256: String,
+    },
+    WouldApply {
+        diff: String,
+        change: String,
+    },
     Refused(String),
+    /// The edit failed its check and the original bytes are back.
     RolledBack(String),
+    /// The edit failed its check and writing the original back failed too.
+    RestoreFailed(String),
 }
 
 pub fn apply(root: &Path, reg: &Registry, fix: &Fix, opts: &ApplyOpts) -> Outcome {
-    let out = apply_inner(root, reg, fix, opts);
+    // Reasons can quote what is in the file: never print or log it unredacted.
+    let out = match apply_inner(root, reg, fix, opts) {
+        Outcome::Refused(r) => Outcome::Refused(redact(&r)),
+        Outcome::RolledBack(r) => Outcome::RolledBack(redact(&r)),
+        Outcome::RestoreFailed(r) => Outcome::RestoreFailed(redact(&r)),
+        other => other,
+    };
     let event = match &out {
-        Outcome::Applied { .. } => Some(("fix.apply", None)),
-        Outcome::RolledBack(r) => Some(("fix.rollback", Some(r.clone()))),
-        Outcome::Refused(r) => Some(("fix.refused", Some(r.clone()))),
+        Outcome::Applied { before_sha256, .. } => {
+            Some(("fix.apply", None, Some(before_sha256.clone())))
+        }
+        Outcome::RolledBack(r) => Some(("fix.rollback", Some(r.clone()), None)),
+        Outcome::RestoreFailed(r) => Some(("fix.restore-failed", Some(r.clone()), None)),
+        Outcome::Refused(r) => Some(("fix.refused", Some(r.clone()), None)),
         Outcome::WouldApply { .. } => None,
     };
-    if let Some((name, reason)) = event
+    if let Some((name, reason, before)) = event
         && let Ok(store) = Store::open(root)
     {
         let mut ev = json!({"event": name, "path": fix.path, "rule": fix.rule, "id": fix.id});
         if let Some(r) = reason {
             ev["reason"] = r.into();
+        }
+        if let Some(b) = before {
+            ev["before_sha256"] = b.into();
         }
         let _ = crate::eventlog::append(store.dir(), &ev);
     }
@@ -101,23 +126,33 @@ fn apply_inner(root: &Path, reg: &Registry, fix: &Fix, opts: &ApplyOpts) -> Outc
     if after == before {
         return Outcome::Refused("the edit would change nothing".into());
     }
-    let diff = unified_diff(&fix.path, &before, &after);
+    let (diff, change) = minimal_diff(&fix.path, &before, &after);
     if opts.dry_run {
-        return Outcome::WouldApply { diff };
+        return Outcome::WouldApply { diff, change };
     }
+    // Keep the original first, so the edit can be undone whatever happens next.
+    let before_sha256 = match Store::open(root).and_then(|s| s.put(before.as_bytes())) {
+        Ok(sha) => sha,
+        Err(e) => return Outcome::Refused(format!("could not save the original: {e:#}")),
+    };
+    // The new file gets the old file's permissions before it replaces it.
     let write = |text: &str| -> Result<(), String> {
-        crate::fsutil::atomic_write(&abs, text.as_bytes(), false).map_err(|e| format!("{e:#}"))?;
-        fs::set_permissions(&abs, meta.permissions()).map_err(|e| e.to_string())
+        crate::fsutil::atomic_write_keep_perms(&abs, text.as_bytes(), &meta.permissions())
+            .map_err(|e| format!("{e:#}"))
     };
     if let Err(e) = write(&after) {
         return Outcome::Refused(format!("could not write {}: {e}", fix.path));
     }
     match verify(root, reg, fix, &old_findings) {
-        Ok(()) => Outcome::Applied { diff },
+        Ok(()) => Outcome::Applied {
+            diff,
+            change,
+            before_sha256,
+        },
         Err(reason) => match write(&before) {
             Ok(()) => Outcome::RolledBack(reason),
-            Err(e) => Outcome::RolledBack(format!(
-                "{reason}; RESTORE FAILED ({e}), the original is in your editor's history or git"
+            Err(e) => Outcome::RestoreFailed(format!(
+                "{reason}; writing the original back failed ({e}); it is in .execlock/store as {before_sha256}"
             )),
         },
     }
@@ -271,12 +306,60 @@ fn toml_set(text: &str, key: &str, value: &str) -> Result<String, String> {
     Ok(format!("{}\"{}\"{}", &text[..s], value, &text[e..]))
 }
 
-fn unified_diff(path: &str, before: &str, after: &str) -> String {
-    similar::TextDiff::from_lines(before, after)
-        .unified_diff()
-        .context_radius(2)
-        .header(&format!("a/{path}"), &format!("b/{path}"))
-        .to_string()
+/// The edit as a tiny diff: only the changed token or element, never the rest
+/// of the line (which can hold a secret), with values redacted.
+fn minimal_diff(path: &str, before: &str, after: &str) -> (String, String) {
+    let is_boundary = |c: char| "\"' ,[]{}:=\n\r\t".contains(c);
+    let shortest = before.len().min(after.len());
+    let mut p = before
+        .char_indices()
+        .zip(after.chars())
+        .find(|((_, a), b)| a != b)
+        .map_or(shortest, |((i, _), _)| i);
+    let mut s = 0;
+    for (a, b) in before.chars().rev().zip(after.chars().rev()) {
+        if a != b || s + a.len_utf8() > shortest - p {
+            break;
+        }
+        s += a.len_utf8();
+    }
+    // Widen to whole tokens, so `"pkg"` -> `"pkg@1.0"` reads as such.
+    while let Some(c) = before[..p].chars().next_back() {
+        if is_boundary(c) {
+            break;
+        }
+        p -= c.len_utf8();
+    }
+    while let Some(c) = before[before.len() - s..].chars().next() {
+        if s == 0 || is_boundary(c) {
+            break;
+        }
+        s -= c.len_utf8();
+    }
+    let old = redact(&before[p..before.len() - s]);
+    let new = redact(&after[p..after.len() - s]);
+    let line = before[..p].matches('\n').count() + 1;
+    let mut diff = format!("--- a/{path}\n+++ b/{path}\n@@ line {line} @@\n");
+    for l in old.lines().filter(|l| !l.trim().is_empty()) {
+        diff.push_str(&format!("-{l}\n"));
+    }
+    for l in new.lines().filter(|l| !l.trim().is_empty()) {
+        diff.push_str(&format!("+{l}\n"));
+    }
+    let one = |t: &str| {
+        let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
+        if t.chars().count() > 80 {
+            format!("{}…", t.chars().take(80).collect::<String>())
+        } else {
+            t
+        }
+    };
+    let change = match (old.trim().is_empty(), new.trim().is_empty()) {
+        (false, false) => format!("`{}` -> `{}`", one(&old), one(&new)),
+        (false, true) => format!("removed `{}`", one(&old)),
+        _ => format!("added `{}`", one(&new)),
+    };
+    (diff, change)
 }
 
 fn verify(root: &Path, reg: &Registry, fix: &Fix, old: &[Finding]) -> Result<(), String> {

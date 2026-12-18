@@ -23,7 +23,8 @@ import sys
 import tempfile
 
 RULE = "suspicious/unpinned-package"
-LINE = re.compile(r"^(FIXED|REFUSED|ROLLED BACK)\s+(\S+)\s+(.*)$")
+LINE = re.compile(r"^(FIXED|REFUSED|ROLLED BACK|RESTORE FAILED)\s+(\S+)\s+(.*)$")
+CHANGE = re.compile(r"\(`(.*)` -> `(.*)`\)$")
 
 
 def unpinned(binary, root):
@@ -61,22 +62,26 @@ def main():
             for line in r.stdout.splitlines():
                 m = LINE.match(line)
                 if m and f"#{RULE}#" in m.group(2):
-                    rows.append((name.replace("__", "/", 1), m.group(2), m.group(1), m.group(3)))
+                    c = CHANGE.search(m.group(3)) if m.group(1) == "FIXED" else None
+                    before, after = (c.group(1), c.group(2)) if c else ("", "")
+                    detail = m.group(3)[: c.start()].strip() if c else m.group(3)
+                    rows.append((name.replace("__", "/", 1), m.group(2), m.group(1), before, after, detail))
             after_total += len(unpinned(binary, root))
 
     os.makedirs(out, exist_ok=True)
     with open(os.path.join(out, "fix.tsv"), "w") as fh:
-        fh.write("repo\tfix\toutcome\tdetail\n")
+        fh.write("repo\tfix\toutcome\tspec_before\tpinned_to\tdetail\n")
         for row in rows:
             fh.write("\t".join(c.replace("\t", " ") for c in row) + "\n")
     outcomes = collections.Counter(r[2] for r in rows)
-    reasons = collections.Counter(reason(r[3]) for r in rows if r[2] != "FIXED")
+    reasons = collections.Counter(reason(r[5]) for r in rows if r[2] != "FIXED")
     summary = {
         "repositories_with_unpinned": repos,
         "unpinned_findings_before": before_total,
         "unpinned_findings_after": after_total,
         "fixes_attempted": len(rows),
         "outcomes": dict(outcomes),
+        "manual_not_attempted": before_total - len(rows),
         "not_fixed_by_reason": dict(reasons.most_common()),
     }
     with open(os.path.join(out, "fix_summary.json"), "w") as fh:

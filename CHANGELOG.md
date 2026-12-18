@@ -25,17 +25,21 @@ All notable changes are listed here. The format follows
   finding); `--yes` skips the question. `--dry-run` prints unified diffs.
 - Versions come from `package-lock.json` or `uv.lock`, or with `--online` from
   npm, PyPI, Docker Hub and GHCR (HTTPS only, no redirects, `--timeout`,
-  `EXECLOCK_REGISTRY_*` mirrors). A package name the registry does not know is
-  reported as such.
+  `EXECLOCK_REGISTRY_*` mirrors). A pin stays inside the npm range, dist-tag or
+  PEP 440 specifier the config asked for. A package name the registry does not
+  know is reported as such. URLs, paths, aliases and git sources are manual
+  steps and are never sent to a registry.
 - Each edit changes one value and keeps comments, key order and line endings
   (JSONC and CRLF included). After writing, the file is re-parsed and re-scanned;
   the edit is kept only if it parses, the targeted finding is gone and no new
   medium or high finding appeared, otherwise the original is restored. Symlinked
-  and protected files are refused. `fix.apply`, `fix.rollback` and `fix.refused`
-  events are logged without values.
+  and protected files are refused. The original is saved in `.execlock/store`
+  and its hash logged with `fix.apply`. `--dry-run` shows only the changed token,
+  redacted. Fix ids are derived from the fix, so a stale id never applies a
+  different fix.
 - Evidence: `evals/realworld/FIX.md`. On 94 public repositories, 146 of 160
-  unpinned packages were pinned and verified, 10 refused with a reason, 4 left as
-  manual git pins, none rolled back.
+  unpinned packages were pinned and verified, 9 refused with a reason, 5 left as
+  manual steps, none rolled back.
 
 ## [0.3.0] - 2026-12-17
 

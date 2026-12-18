@@ -66,6 +66,16 @@ fn counted(n: usize, w: &Each) -> u32 {
 }
 
 pub fn score(root: &Path, reg: &Registry, scope: Scope) -> Result<Score> {
+    score_with_lock(root, reg, scope, &root.join("agent.lock"))
+}
+
+/// `score` with the lockfile at `lock_path` (`--lockfile`).
+pub fn score_with_lock(
+    root: &Path,
+    reg: &Registry,
+    scope: Scope,
+    lock_path: &Path,
+) -> Result<Score> {
     use crate::checks::{BROAD_PERMISSION, LITERAL_SECRET, PROJECT_AUTOSTART, REMOTE_INSECURE};
     use crate::model::Severity;
 
@@ -145,14 +155,13 @@ pub fn score(root: &Path, reg: &Registry, scope: Scope) -> Result<Score> {
     }
 
     if scope == Scope::Repo && !res.files.is_empty() {
-        let lock_path = root.join("agent.lock");
         if !lock_path.exists() {
             push(
                 w.no_lock,
                 "no agent.lock: nothing is pinned, so changes go unnoticed".into(),
                 "execlock lock",
             );
-        } else if let Ok(lock) = crate::lockfile::Lockfile::read(&lock_path) {
+        } else if let Ok(lock) = crate::lockfile::Lockfile::read(lock_path) {
             let drift = crate::diff::diff(&lock, &res.files);
             if !drift.is_empty() {
                 push(

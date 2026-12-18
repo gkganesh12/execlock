@@ -46,8 +46,11 @@ pub fn resolve(
     if r.git {
         return Err("a git source needs a commit; pin it by hand".into());
     }
+    auto_pinnable(r)?;
+    let want = want(r);
     if r.kind != PkgKind::Image
         && let Some((version, file)) = from_project_lock(r, root)
+        && want.accepts_locked(r.kind == PkgKind::Npm, &version)?
     {
         return Ok((pinned_spec(r, &version), Source::ProjectLock(file)));
     }
@@ -59,15 +62,86 @@ pub fn resolve(
     };
     match r.kind {
         PkgKind::Npm => {
-            let url = format!("{}/{}/latest", reg.npm, r.name.replacen('/', "%2f", 1));
-            let v = get_json(&url, timeout).map_err(|e| not_found(e, &r.name))?;
-            let version = check_version(v.get("version"))?;
+            let enc = r.name.replacen('/', "%2f", 1);
+            let version = match &want {
+                Want::Latest => {
+                    let url = format!("{}/{enc}/latest", reg.npm);
+                    let v = get_json(&url, timeout, &[], BODY_LIMIT)
+                        .map_err(|e| not_found(e, &r.name))?;
+                    check_version(v.get("version"))?
+                }
+                other => {
+                    // The abbreviated packument: every version and the dist-tags.
+                    let url = format!("{}/{enc}", reg.npm);
+                    let accept = (
+                        "Accept",
+                        "application/vnd.npm.install-v1+json; q=1.0, application/json; q=0.8"
+                            .to_string(),
+                    );
+                    let v = get_json(&url, timeout, &[accept], PACKUMENT_LIMIT)
+                        .map_err(|e| not_found(e, &r.name))?;
+                    match other {
+                        Want::Tag(tag) => {
+                            check_version(v.pointer("/dist-tags").and_then(|t| t.get(tag)))
+                                .map_err(|_| {
+                                    format!("the registry has no dist-tag `{tag}` for `{}`", r.name)
+                                })?
+                        }
+                        Want::Range(range) => {
+                            let req = npm_req(range)?;
+                            let best = v
+                                .get("versions")
+                                .and_then(|x| x.as_object())
+                                .into_iter()
+                                .flat_map(|m| m.keys())
+                                .filter_map(|k| semver::Version::parse(k).ok())
+                                .filter(|ver| req.matches(ver))
+                                .max()
+                                .ok_or_else(|| format!("no published version matches `{range}`"))?;
+                            check_version(Some(&serde_json::Value::String(best.to_string())))?
+                        }
+                        Want::Latest => unreachable!(),
+                    }
+                }
+            };
             Ok((pinned_spec(r, &version), Source::Registry))
         }
         PkgKind::Python => {
             let url = format!("{}/pypi/{}/json", reg.pypi, r.name);
-            let v = get_json(&url, timeout).map_err(|e| not_found(e, &r.name))?;
-            let version = check_version(v.pointer("/info/version"))?;
+            let v =
+                get_json(&url, timeout, &[], PACKUMENT_LIMIT).map_err(|e| not_found(e, &r.name))?;
+            let version = match &want {
+                Want::Latest => check_version(v.pointer("/info/version"))?,
+                Want::Tag(t) => {
+                    return Err(format!(
+                        "cannot read `{t}` as a version specifier; pin it by hand"
+                    ));
+                }
+                Want::Range(spec) => {
+                    let releases = v.get("releases").and_then(|x| x.as_object());
+                    let mut best: Option<(Vec<u64>, String)> = None;
+                    for (ver, files) in releases.into_iter().flatten() {
+                        let live = files.as_array().is_some_and(|f| {
+                            f.iter()
+                                .any(|x| x.get("yanked").and_then(|y| y.as_bool()) != Some(true))
+                        });
+                        let Some(parts) = py_release(ver) else {
+                            continue;
+                        };
+                        if live
+                            && py_matches(spec, ver)?
+                            && best
+                                .as_ref()
+                                .is_none_or(|(b, _)| cmp_release(&parts, b).is_gt())
+                        {
+                            best = Some((parts, ver.clone()));
+                        }
+                    }
+                    let (_, ver) =
+                        best.ok_or_else(|| format!("no published version matches `{spec}`"))?;
+                    check_version(Some(&serde_json::Value::String(ver)))?
+                }
+            };
             Ok((pinned_spec(r, &version), Source::Registry))
         }
         PkgKind::Image => {
@@ -76,6 +150,196 @@ pub fn resolve(
             Ok((format!("{base}@{digest}"), Source::Registry))
         }
     }
+}
+
+const NOT_PLAIN: &str =
+    "not a plain registry package (a URL, path, alias or git source); pin it by hand";
+
+static NPM_NAME: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(r"^(@[A-Za-z0-9~-][A-Za-z0-9._~-]*/)?[A-Za-z0-9~-][A-Za-z0-9._~-]*$").unwrap()
+});
+static PY_NAME: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(r"^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$").unwrap()
+});
+
+/// Whether `fix` may look this package up and pin it: a registry name, written
+/// as `name`, `name@…` (npm, uv) or `name[extras]<specifier>` (Python). URLs,
+/// paths, aliases (`npm:other@1`) and git sources are left to the user; they are
+/// never sent to a registry.
+pub fn auto_pinnable(r: &UnpinnedRef) -> Result<(), String> {
+    if r.git || r.spec.contains("://") {
+        return Err(NOT_PLAIN.into());
+    }
+    let ok = match r.kind {
+        PkgKind::Npm => {
+            NPM_NAME.is_match(&r.name)
+                && (r.spec == r.name || r.spec.starts_with(&format!("{}@", r.name)))
+        }
+        PkgKind::Python => {
+            PY_NAME.is_match(&r.name)
+                && r.spec.starts_with(&r.name)
+                && !r.spec[r.name.len()..].starts_with(['/', ':'])
+        }
+        PkgKind::Image => {
+            !r.name.is_empty()
+                && r.name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "._-/:".contains(c))
+        }
+    };
+    if ok { Ok(()) } else { Err(NOT_PLAIN.into()) }
+}
+
+/// What the spec asks for, beyond the name.
+#[derive(Debug, Clone, PartialEq)]
+enum Want {
+    Latest,
+    /// An npm dist-tag such as `next` or `beta`.
+    Tag(String),
+    /// An npm range (`^1.2`, `1.x`) or a PEP 440 specifier (`>=0.4,<0.5`).
+    Range(String),
+}
+
+impl Want {
+    /// Whether a version from the project's lockfile satisfies the spec. A tag
+    /// cannot be checked offline.
+    fn accepts_locked(&self, npm: bool, version: &str) -> Result<bool, String> {
+        Ok(match self {
+            Want::Latest => true,
+            Want::Tag(_) => false,
+            Want::Range(range) if npm => match semver::Version::parse(version) {
+                Ok(v) => npm_req(range)?.matches(&v),
+                Err(_) => false,
+            },
+            Want::Range(spec) => py_matches(spec, version)?,
+        })
+    }
+}
+
+fn want(r: &UnpinnedRef) -> Want {
+    let rest = r.spec.get(r.name.len()..).unwrap_or("");
+    match r.kind {
+        PkgKind::Npm => {
+            let rest = rest.strip_prefix('@').unwrap_or(rest).trim();
+            if rest.is_empty() || rest == "latest" {
+                Want::Latest
+            } else if rest.starts_with(|c: char| c.is_ascii_digit() || "^~<>=*".contains(c))
+                || matches!(rest, "x" | "X")
+            {
+                Want::Range(rest.to_string())
+            } else {
+                Want::Tag(rest.to_string())
+            }
+        }
+        PkgKind::Python => {
+            let rest = match (rest.starts_with('['), rest.find(']')) {
+                (true, Some(i)) => &rest[i + 1..],
+                _ => rest,
+            }
+            .trim();
+            match rest.strip_prefix('@') {
+                _ if rest.is_empty() || rest == "@latest" => Want::Latest,
+                Some(v) => Want::Range(format!("=={v}")),
+                None => Want::Range(rest.to_string()),
+            }
+        }
+        PkgKind::Image => Want::Latest,
+    }
+}
+
+/// An npm range as a `semver` requirement. `||` and hyphen ranges are refused.
+fn npm_req(range: &str) -> Result<semver::VersionReq, String> {
+    if range.contains("||") || range.contains(" - ") {
+        return Err(format!(
+            "the range `{range}` has alternatives; pin it by hand"
+        ));
+    }
+    let parts: Vec<String> = range
+        .split_whitespace()
+        .map(|t| {
+            let t = t.replace(['x', 'X'], "*");
+            // npm reads `1.2` as `1.2.x`; `semver` would read it as `^1.2`.
+            if t.starts_with(|c: char| c.is_ascii_digit()) && !t.contains('*') {
+                format!("={t}")
+            } else {
+                t
+            }
+        })
+        .collect();
+    semver::VersionReq::parse(&parts.join(", "))
+        .map_err(|_| format!("cannot read the range `{range}`; pin it by hand"))
+}
+
+/// A final PEP 440 release (`1.2.3`), as numbers. Pre-releases, dev and post
+/// releases are not candidates.
+fn py_release(v: &str) -> Option<Vec<u64>> {
+    v.split('.').map(|p| p.parse().ok()).collect()
+}
+
+fn cmp_release(a: &[u64], b: &[u64]) -> std::cmp::Ordering {
+    let n = a.len().max(b.len());
+    (0..n)
+        .map(|i| a.get(i).unwrap_or(&0).cmp(b.get(i).unwrap_or(&0)))
+        .find(|o| o.is_ne())
+        .unwrap_or(std::cmp::Ordering::Equal)
+}
+
+fn prefix_match(v: &[u64], prefix: &str) -> bool {
+    match py_release(prefix) {
+        Some(p) => p
+            .iter()
+            .enumerate()
+            .all(|(i, x)| v.get(i).unwrap_or(&0) == x),
+        None => false,
+    }
+}
+
+/// Whether release `version` satisfies a PEP 440 specifier set such as
+/// `>=0.4,<0.5`, `==0.4.*` or `~=1.2`.
+fn py_matches(spec: &str, version: &str) -> Result<bool, String> {
+    let Some(v) = py_release(version) else {
+        return Ok(false);
+    };
+    for clause in spec.split(',').map(str::trim).filter(|c| !c.is_empty()) {
+        let op = ["~=", "===", "==", "!=", ">=", "<=", ">", "<"]
+            .into_iter()
+            .find(|op| clause.starts_with(op))
+            .ok_or_else(|| format!("cannot read the specifier `{spec}`; pin it by hand"))?;
+        let rhs = clause[op.len()..].trim();
+        let bad = || format!("cannot read the specifier `{spec}`; pin it by hand");
+        let ok = match op {
+            "===" => version == rhs,
+            "==" | "!=" => {
+                let eq = match rhs.strip_suffix(".*") {
+                    Some(p) => prefix_match(&v, p),
+                    None => cmp_release(&v, &py_release(rhs).ok_or_else(bad)?).is_eq(),
+                };
+                eq == (op == "==")
+            }
+            "~=" => {
+                let r = py_release(rhs).ok_or_else(bad)?;
+                if r.len() < 2 {
+                    return Err(bad());
+                }
+                let prefix: Vec<String> = r[..r.len() - 1].iter().map(u64::to_string).collect();
+                cmp_release(&v, &r).is_ge() && prefix_match(&v, &prefix.join("."))
+            }
+            _ => {
+                let r = py_release(rhs).ok_or_else(bad)?;
+                let o = cmp_release(&v, &r);
+                match op {
+                    ">=" => o.is_ge(),
+                    "<=" => o.is_le(),
+                    ">" => o.is_gt(),
+                    _ => o.is_lt(),
+                }
+            }
+        };
+        if !ok {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// PEP 503: `Mcp_Server.Fetch` and `mcp-server-fetch` are the same package.
@@ -179,7 +443,13 @@ fn request(
         }
         req.call()
     } else {
-        let mut req = agent.get(url).header("Accept", "application/json");
+        let mut req = agent.get(url);
+        if !headers
+            .iter()
+            .any(|(k, _)| k.eq_ignore_ascii_case("accept"))
+        {
+            req = req.header("Accept", "application/json");
+        }
         for (k, v) in headers {
             req = req.header(*k, v);
         }
@@ -205,12 +475,21 @@ fn not_found(e: String, name: &str) -> String {
     }
 }
 
-fn get_json(url: &str, timeout: Duration) -> Result<serde_json::Value, String> {
-    let mut resp = request(url, timeout, false, &[])?;
+const BODY_LIMIT: u64 = 8 * 1024 * 1024;
+/// Version lists of popular packages are large.
+const PACKUMENT_LIMIT: u64 = 64 * 1024 * 1024;
+
+fn get_json(
+    url: &str,
+    timeout: Duration,
+    headers: &[(&str, String)],
+    limit: u64,
+) -> Result<serde_json::Value, String> {
+    let mut resp = request(url, timeout, false, headers)?;
     let text = resp
         .body_mut()
         .with_config()
-        .limit(8 * 1024 * 1024)
+        .limit(limit)
         .read_to_string()
         .map_err(|e| format!("registry response unreadable: {e}"))?;
     serde_json::from_str(&text)
@@ -256,7 +535,7 @@ fn image_digest(r: &UnpinnedRef, reg: &Registries, timeout: Duration) -> Result<
             ));
         }
     };
-    let tok = get_json(&token_url, timeout)?;
+    let tok = get_json(&token_url, timeout, &[], BODY_LIMIT)?;
     let token = tok
         .get("token")
         .or_else(|| tok.get("access_token"))
@@ -389,7 +668,7 @@ mod tests {
         );
         routes.insert(
             "/pypi/ruff/json".to_string(),
-            ok(r#"{"info": {"version": "0.8.4"}}"#),
+            ok(r#"{"info": {"version": "0.8.4"}, "releases": {"0.8.4": [{"yanked": false}]}}"#),
         );
         routes.insert(
             "/token?service=registry.docker.io&scope=repository:library/redis:pull".to_string(),
@@ -552,6 +831,138 @@ mod tests {
         )
         .unwrap_err();
         assert!(e.contains("`nopkg` does not exist on the registry"), "{e}");
+    }
+
+    #[test]
+    fn ranges_and_tags_are_honoured() {
+        let mut routes = HashMap::new();
+        routes.insert(
+            "/pkg".to_string(),
+            ok(r#"{"dist-tags":{"latest":"9.9.9","next":"10.0.0-rc.1"},"versions":{"1.2.0":{},"1.2.5":{},"1.4.2":{},"2.0.0":{},"9.9.9":{},"10.0.0-rc.1":{}}}"#),
+        );
+        routes.insert("/pkg/latest".to_string(), ok(r#"{"version":"9.9.9"}"#));
+        routes.insert(
+            "/pypi/ruff/json".to_string(),
+            ok(r#"{"info":{"version":"0.5.0"},"releases":{"0.3.0":[{"yanked":false}],"0.4.9":[{"yanked":false}],"0.4.10":[{"yanked":true}],"0.4.11rc1":[{"yanked":false}],"0.5.0":[{"yanked":false}]}}"#),
+        );
+        let base = serve(routes);
+        let reg = Registries {
+            npm: base.clone(),
+            pypi: base,
+            ..Registries::default()
+        };
+        let d = tempfile::tempdir().unwrap();
+        let npm = |spec: &str| {
+            resolve(
+                &r(PkgKind::Npm, "npx", "pkg", spec),
+                d.path(),
+                Some(&reg),
+                T,
+            )
+        };
+        assert_eq!(npm("pkg@^1.2").unwrap().0, "pkg@1.4.2");
+        assert_eq!(npm("pkg@1.2").unwrap().0, "pkg@1.2.5");
+        assert_eq!(npm("pkg@~1.2.0").unwrap().0, "pkg@1.2.5");
+        assert_eq!(npm("pkg@1.x").unwrap().0, "pkg@1.4.2");
+        assert_eq!(npm("pkg@>=1.2 <2").unwrap().0, "pkg@1.4.2");
+        assert_eq!(npm("pkg@next").unwrap().0, "pkg@10.0.0-rc.1");
+        assert_eq!(npm("pkg@latest").unwrap().0, "pkg@9.9.9");
+        assert_eq!(npm("pkg").unwrap().0, "pkg@9.9.9");
+        assert!(
+            npm("pkg@^3")
+                .unwrap_err()
+                .contains("no published version matches")
+        );
+        assert!(npm("pkg@1 || 2").unwrap_err().contains("by hand"));
+        assert!(npm("pkg@nosuchtag").unwrap_err().contains("dist-tag"));
+        let py = |spec: &str| {
+            resolve(
+                &r(PkgKind::Python, "uvx", "ruff", spec),
+                d.path(),
+                Some(&reg),
+                T,
+            )
+        };
+        assert_eq!(py("ruff>=0.4,<0.5").unwrap().0, "ruff@0.4.9");
+        assert_eq!(py("ruff==0.4.*").unwrap().0, "ruff@0.4.9");
+        assert_eq!(py("ruff~=0.3").unwrap().0, "ruff@0.5.0");
+        assert_eq!(py("ruff").unwrap().0, "ruff@0.5.0");
+        assert_eq!(py("ruff@latest").unwrap().0, "ruff@0.5.0");
+        assert!(
+            py("ruff>=9")
+                .unwrap_err()
+                .contains("no published version matches")
+        );
+    }
+
+    #[test]
+    fn offline_lock_must_satisfy_the_range() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(
+            d.path().join("package-lock.json"),
+            r#"{"packages": {"node_modules/@acme/srv": {"version": "1.2.3"}}}"#,
+        )
+        .unwrap();
+        let go = |spec: &str| {
+            resolve(
+                &r(PkgKind::Npm, "npx", "@acme/srv", spec),
+                d.path(),
+                None,
+                T,
+            )
+        };
+        assert_eq!(go("@acme/srv@^1").unwrap().0, "@acme/srv@1.2.3");
+        assert!(go("@acme/srv@^2").unwrap_err().contains("--online"));
+        assert!(go("@acme/srv@beta").unwrap_err().contains("--online"));
+    }
+
+    #[test]
+    fn non_registry_specs_refused_before_any_request() {
+        let reg = Registries {
+            npm: "http://127.0.0.1:9".into(),
+            pypi: "http://127.0.0.1:9".into(),
+            ..Registries::default()
+        };
+        let d = tempfile::tempdir().unwrap();
+        for (kind, name, spec) in [
+            (
+                PkgKind::Npm,
+                "https://user:hunter2secretpw",
+                "https://user:hunter2secretpw@example.com/pkg.tgz",
+            ),
+            (PkgKind::Npm, "other", "npm:other@^2"),
+            (PkgKind::Npm, "./local", "./local"),
+            (
+                PkgKind::Python,
+                "https://u:hunter2secretpw",
+                "https://u:hunter2secretpw@h/x.tar.gz",
+            ),
+        ] {
+            let e =
+                resolve(&r(kind.clone(), "npx", name, spec), d.path(), Some(&reg), T).unwrap_err();
+            assert!(e.contains("not a plain registry package"), "{e}");
+            assert!(!e.contains("hunter2"), "{e}");
+            assert!(auto_pinnable(&r(kind, "npx", name, spec)).is_err());
+        }
+        assert!(auto_pinnable(&r(PkgKind::Npm, "npx", "@acme/srv", "@acme/srv@^1")).is_ok());
+        assert!(
+            auto_pinnable(&r(
+                PkgKind::Python,
+                "uvx",
+                "mcp-server-fetch",
+                "mcp-server-fetch[x]>=1"
+            ))
+            .is_ok()
+        );
+        assert!(
+            auto_pinnable(&r(
+                PkgKind::Image,
+                "docker",
+                "ghcr.io/o/img",
+                "ghcr.io/o/img:1"
+            ))
+            .is_ok()
+        );
     }
 
     #[test]

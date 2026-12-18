@@ -7,6 +7,7 @@ use serde_json::Value;
 
 use crate::checks::{BROAD_PERMISSION, LITERAL_SECRET, PROJECT_AUTOSTART};
 use crate::fix::jsonspan::Seg;
+use crate::hash::redact;
 use crate::model::{FileRecord, Finding, Severity};
 use crate::registry::Registry;
 use crate::scan::ScanResult;
@@ -107,51 +108,69 @@ pub fn catalogue(root: &Path, _reg: &Registry, res: &ScanResult, has_lock: bool)
         config_fixes(root, file, &findings, &mut out);
         high_entries(file, &findings, &mut out);
     }
-    let mut seen: HashMap<(String, String), usize> = HashMap::new();
+    // Ids come from what the fix does, not its position, so an id from an
+    // earlier listing never names a different fix after the files change.
+    let mut seen: HashMap<String, usize> = HashMap::new();
     for f in &mut out {
-        let n = seen.entry((f.path.clone(), f.rule.clone())).or_default();
+        let key = format!(
+            "{}\0{}\0{}\0{:?}\0{:?}",
+            f.path, f.rule, f.title, f.target, f.action
+        );
+        let short = &crate::hash::sha256_hex(key.as_bytes())[..8];
+        let base = format!("{}#{}#{short}", f.path, f.rule);
+        let n = seen.entry(base.clone()).or_default();
         *n += 1;
-        f.id = format!("{}#{}#{}", f.path, f.rule, n);
+        f.id = if *n == 1 { base } else { format!("{base}-{n}") };
     }
     out
 }
 
 fn pins(file: &FileRecord, out: &mut Vec<Fix>) {
     for r in unpinned::unpinned_refs(&file.entries) {
-        let (tier, title, steps) = if r.git {
-            (
-                Tier::Manual,
-                format!("pin `{}` to a commit", r.name),
-                Some("Replace the branch or tag with a full commit SHA.".to_string()),
-            )
-        } else {
-            let what = if r.kind == PkgKind::Image {
-                "a digest"
+        if r.git || crate::fix::resolve::auto_pinnable(&r).is_err() {
+            // URLs, paths, aliases and git sources: never looked up, never edited,
+            // and not quoted (a URL can carry credentials).
+            let (title, steps) = if r.git {
+                (
+                    format!("pin the git source in {} to a commit", r.trigger),
+                    "Replace the branch or tag with a full commit SHA.",
+                )
             } else {
-                "an exact version"
+                (
+                    format!("pin the package in {} by hand", r.trigger),
+                    "It is a URL, path or alias, not a registry name: point it at an exact version or a file you checked.",
+                )
             };
-            (
-                Tier::AutoSafe,
-                format!("pin `{}` ({}) to {what}", r.name, r.trigger),
-                None,
-            )
+            out.push(Fix {
+                id: String::new(),
+                path: file.path.clone(),
+                rule: unpinned::RULE.into(),
+                tier: Tier::Manual,
+                title: redact(&title),
+                action: Action::None,
+                target: Target::Nothing,
+                manual_steps: Some(steps.into()),
+                pin: None,
+            });
+            continue;
+        }
+        let what = if r.kind == PkgKind::Image {
+            "a digest"
+        } else {
+            "an exact version"
         };
         out.push(Fix {
             id: String::new(),
             path: file.path.clone(),
             rule: unpinned::RULE.into(),
-            tier,
-            title,
-            action: if r.git {
-                Action::None
-            } else {
-                Action::ReplaceToken {
-                    needle: r.spec.clone(),
-                    with: None,
-                }
+            tier: Tier::AutoSafe,
+            title: redact(&format!("pin `{}` ({}) to {what}", r.name, r.trigger)),
+            action: Action::ReplaceToken {
+                needle: r.spec.clone(),
+                with: None,
             },
             target: Target::Spec(r.spec.clone()),
-            manual_steps: steps,
+            manual_steps: None,
             pin: Some(r),
         });
     }

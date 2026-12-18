@@ -669,7 +669,7 @@ fn fix_all_dry_run_prints_diff() {
         .assert()
         .success()
         .stdout(predicate::str::contains("WOULD FIX"))
-        .stdout(predicate::str::contains("+{\"mcpServers\": {\"acme\": {\"command\": \"npx\", \"args\": [\"-y\", \"@acme/srv@1.2.3\"]}}}"));
+        .stdout(predicate::str::contains("+@acme/srv@1.2.3"));
     assert_eq!(
         fs::read_to_string(dir.path().join(".mcp.json")).unwrap(),
         before
@@ -686,6 +686,7 @@ fn fix_all_applies_safe_only() {
         .assert()
         .success()
         .stdout(predicate::str::contains("FIXED"))
+        .stdout(predicate::str::contains("`@acme/srv` -> `@acme/srv@1.2.3`"))
         .stdout(predicate::str::contains("execlock review"));
     assert!(
         fs::read_to_string(dir.path().join(".mcp.json"))
@@ -702,7 +703,8 @@ fn fix_all_applies_safe_only() {
 #[test]
 fn fix_id_approval_needs_yes_without_tty() {
     let dir = fixable_repo();
-    let id = ".claude/settings.json#config/mcp-project-autostart#1";
+    let id = fix_id(dir.path(), "config/mcp-project-autostart", "");
+    let id = id.as_str();
     bin()
         .args(["fix", "--id", id])
         .arg(dir.path())
@@ -779,4 +781,66 @@ fn score_json_and_badge() {
         .success()
         .stdout(predicate::str::contains("Agent surface score:"))
         .stdout(predicate::str::contains("→ execlock lock"));
+}
+
+fn fix_id(root: &Path, rule: &str, title_has: &str) -> String {
+    let out = bin().args(["fix", "--json"]).arg(root).output().unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    v.as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["rule"] == rule && f["title"].as_str().unwrap().contains(title_has))
+        .unwrap_or_else(|| panic!("no {rule} fix in {v}"))["id"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+#[test]
+fn fix_ids_are_stable_and_single_use() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        ".claude/settings.json",
+        r#"{"permissions": {"defaultMode": "bypassPermissions", "allow": ["Read", "Bash(*)"]}}"#,
+    );
+    let id = fix_id(dir.path(), "config/broad-permission", "defaultMode");
+    bin()
+        .args(["fix", "--id", &id, "--yes"])
+        .arg(dir.path())
+        .assert()
+        .success();
+    // The same command again must not apply a different fix.
+    bin()
+        .args(["fix", "--id", &id, "--yes"])
+        .arg(dir.path())
+        .assert()
+        .code(2);
+    assert!(
+        fs::read_to_string(dir.path().join(".claude/settings.json"))
+            .unwrap()
+            .contains("Bash(*)")
+    );
+}
+
+#[test]
+fn score_uses_the_given_lockfile() {
+    let dir = fixable_repo();
+    bin()
+        .args(["lock", "--lockfile", "custom.lock"])
+        .arg(dir.path())
+        .current_dir(dir.path())
+        .assert()
+        .success();
+    let out = bin()
+        .args(["score", "--json", "--lockfile", "custom.lock"])
+        .arg(dir.path())
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(
+        !v["deductions"].to_string().contains("no agent.lock"),
+        "{v}"
+    );
 }

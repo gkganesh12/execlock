@@ -29,9 +29,18 @@ Without `--online`, a pin comes from the project's own lockfile:
 `package-lock.json` (npm) or `uv.lock` (PyPI). If the package is not there, the
 fix is refused and says to use `--online`.
 
-With `--online`, execlock asks the registry for the current version (npm
-`/<name>/latest`, PyPI `/pypi/<name>/json`) or the image digest (Docker Hub,
-GHCR manifest `HEAD`). Requests are HTTPS only, follow no redirects and time out
+With `--online`, execlock asks the registry, and the pin keeps what the config
+asked for: the newest published version inside an npm range (`^14.0.0`, `~0.25`,
+`1.x`, `>=1.2 <2`) or PEP 440 specifier (`>=0.4,<0.5`, `==0.4.*`, `~=1.2`,
+skipping pre-releases and yanked releases), the version an npm dist-tag points
+at (`beta`, `next`), or the latest release when the spec names no version.
+Images are pinned to the digest of their tag (Docker Hub, GHCR manifest `HEAD`).
+Ranges with `||` or hyphens are refused. A version from the project's lockfile
+is used only if it satisfies the same range.
+
+Only plain registry names are looked up. URLs, paths, npm aliases
+(`npm:other@1`) and git sources are listed as manual steps, are never sent to a
+registry, and are not quoted in the output (a URL can carry credentials). Requests are HTTPS only, follow no redirects and time out
 after `--timeout` seconds (default 10). A registry that is unreachable, answers
 with an error, or returns something that does not look like a version means the
 fix is refused, never guessed. A name the registry does not know is reported as
@@ -48,12 +57,22 @@ Mirrors: `EXECLOCK_REGISTRY_NPM`, `EXECLOCK_REGISTRY_PYPI`,
 2. The edit touches one value: comments, key order, indentation and line endings
    (including CRLF and JSONC trailing commas) are left as they were. A package
    spec that appears more than once in the file is refused.
-3. The file is written atomically, then parsed and scanned again. The edit is
+3. The original bytes are saved in `.execlock/store`, and the `fix.apply` event
+   records their hash (`before_sha256`), so any fix can be undone. The new file
+   is written atomically with the old file's permissions, then parsed and
+   scanned again. The edit is
    kept only if the file parses, the finding it targets is gone, and no new
    medium or high finding appeared. Otherwise the original bytes are restored
    and the result is `ROLLED BACK`.
-4. `fix.apply`, `fix.rollback` and `fix.refused` events go to the hash-chained
-   `.execlock/events.jsonl`, without values.
+4. `fix.apply`, `fix.rollback`, `fix.restore-failed` and `fix.refused` events go
+   to the hash-chained `.execlock/events.jsonl`, with values redacted.
+
+`--dry-run` prints only the changed token or element, never the rest of its line,
+with secret-looking values redacted, so it is safe in CI logs.
+
+Fix ids (`<path>#<rule>#<hash>`) come from what the fix does, so an id from an
+earlier listing never applies a different fix: once a fix is applied, its id is
+gone.
 
 After a fix, `agent.lock` no longer matches the edited file: review it with
 `execlock review` and commit both.

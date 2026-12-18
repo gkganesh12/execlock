@@ -91,7 +91,7 @@ enum Cmd {
         #[arg(long, value_name = "SECS", default_value_t = 10)]
         mcp_timeout: u64,
     },
-    /// Fix what can be fixed: pin packages, narrow permissions, remove bad hooks (verified, reversible)
+    /// Fix what can be fixed: pin packages, narrow permissions, remove bad hooks (each edit checked; originals kept in .execlock/)
     Fix {
         #[command(flatten)]
         target: Target,
@@ -723,7 +723,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             } else {
                 execlock::score::Scope::Repo
             };
-            let s = execlock::score::score(&ctx.root, &reg, scope)?;
+            let s = execlock::score::score_with_lock(&ctx.root, &reg, scope, &ctx.lock_path)?;
             if let Some(path) = &badge {
                 let text = serde_json::to_string_pretty(&execlock::score::badge_json(&s))? + "\n";
                 std::fs::write(path, text)
@@ -1319,12 +1319,12 @@ fn fix_cmd(ctx: &Ctx, reg: &Registry, a: FixArgs) -> Result<ExitCode> {
             continue;
         }
         match apply(&ctx.root, reg, f, &opts) {
-            Outcome::Applied { .. } => {
+            Outcome::Applied { change, .. } => {
                 changed += 1;
-                println!("FIXED      {}  {}", f.id, f.title);
+                println!("FIXED      {}  {}  ({change})", f.id, f.title);
             }
-            Outcome::WouldApply { diff } => {
-                println!("WOULD FIX  {}  {}", f.id, f.title);
+            Outcome::WouldApply { diff, change } => {
+                println!("WOULD FIX  {}  {}  ({change})", f.id, f.title);
                 print!("{diff}");
             }
             Outcome::Refused(r) => {
@@ -1334,6 +1334,10 @@ fn fix_cmd(ctx: &Ctx, reg: &Registry, a: FixArgs) -> Result<ExitCode> {
             Outcome::RolledBack(r) => {
                 failed += 1;
                 println!("ROLLED BACK {}  {r} (file restored)", f.id);
+            }
+            Outcome::RestoreFailed(r) => {
+                failed += 1;
+                println!("RESTORE FAILED {}  {r}", f.id);
             }
         }
     }

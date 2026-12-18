@@ -214,13 +214,15 @@ Agent surface score: 80/100
 
 **Fix it.** `execlock fix` lists fixes in three tiers. `--all` applies the safe
 ones: pinning `npx`/`uvx`/`docker run` packages to an exact version or digest,
-from your lockfile or (`--online`) the registry. Turning off MCP autostart,
+within the range or tag the config asked for, from your lockfile or
+(`--online`) the registry. Turning off MCP autostart,
 narrowing permissions and removing a hook with a high finding need `--id`, one at
 a time; secrets get steps, not edits. Each edit changes one value, keeps comments
 and formatting, and is kept only if the file still parses, the finding is gone
 and nothing new appeared; otherwise the file is restored. On 94 public
-repositories it pinned 146 of 160 unpinned packages, refused 10 with a reason
-(4 named packages that do not exist on npm), and rolled back none.
+repositories it pinned 146 of 160 unpinned packages within the range each config
+asked for, refused 9 with a reason (3 named packages that do not exist on npm),
+and rolled back none.
 [docs/fix.md](docs/fix.md), [evals/realworld/FIX.md](evals/realworld/FIX.md)
 
 ## When something changes

@@ -18,6 +18,7 @@ paths = [
   '''^evals/detect/mcp-literal-token/repo/\.cursor/mcp\.json$''',
   '''^docs/superpowers/plans/2026-12-17-phase-a-lockfile-deeper\.md$''',
   '''^tests/fix_golden\.rs$''',
+  '''^src/fix/resolve\.rs$''',
 ]
 regexTarget = "line"
 regexes = [
@@ -26,4 +27,5 @@ regexes = [
   '''ghp_R7mK2pQ9xV4tL8wN3zB6''',
   '''ghp_abc123def456ghi789''',
   '''a8f3c91d7e2b4[0-9a-f]+''',
+  '''hunter2secretpw''',
 ]
