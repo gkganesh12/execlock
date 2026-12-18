@@ -60,13 +60,13 @@ pub fn resolve(
     match r.kind {
         PkgKind::Npm => {
             let url = format!("{}/{}/latest", reg.npm, r.name.replacen('/', "%2f", 1));
-            let v = get_json(&url, timeout)?;
+            let v = get_json(&url, timeout).map_err(|e| not_found(e, &r.name))?;
             let version = check_version(v.get("version"))?;
             Ok((pinned_spec(r, &version), Source::Registry))
         }
         PkgKind::Python => {
             let url = format!("{}/pypi/{}/json", reg.pypi, r.name);
-            let v = get_json(&url, timeout)?;
+            let v = get_json(&url, timeout).map_err(|e| not_found(e, &r.name))?;
             let version = check_version(v.pointer("/info/version"))?;
             Ok((pinned_spec(r, &version), Source::Registry))
         }
@@ -191,6 +191,18 @@ fn request(
         return Err(format!("registry answered HTTP {status} for {url}"));
     }
     Ok(resp)
+}
+
+/// A package registry's 404 means the name is free: say so, since a config that
+/// runs an unregistered name runs whatever someone publishes under it later.
+fn not_found(e: String, name: &str) -> String {
+    if e.starts_with("registry answered HTTP 404") {
+        format!(
+            "`{name}` does not exist on the registry; check the name (anyone could publish it later)"
+        )
+    } else {
+        e
+    }
 }
 
 fn get_json(url: &str, timeout: Duration) -> Result<serde_json::Value, String> {
@@ -509,6 +521,37 @@ mod tests {
         };
         let e = resolve(&r(PkgKind::Npm, "npx", "x", "x"), d.path(), Some(&plain), T).unwrap_err();
         assert!(e.contains("https"), "{e}");
+    }
+
+    #[test]
+    fn missing_package_is_named_as_such() {
+        let base = serve(std::collections::HashMap::new());
+        let reg = Registries {
+            npm: base.clone(),
+            pypi: base,
+            ..Registries::default()
+        };
+        let d = tempfile::tempdir().unwrap();
+        let e = resolve(
+            &r(PkgKind::Npm, "npx", "@nobody/srv", "@nobody/srv"),
+            d.path(),
+            Some(&reg),
+            T,
+        )
+        .unwrap_err();
+        assert!(
+            e.contains("`@nobody/srv` does not exist on the registry"),
+            "{e}"
+        );
+        assert!(e.contains("anyone could publish it"), "{e}");
+        let e = resolve(
+            &r(PkgKind::Python, "uvx", "nopkg", "nopkg"),
+            d.path(),
+            Some(&reg),
+            T,
+        )
+        .unwrap_err();
+        assert!(e.contains("`nopkg` does not exist on the registry"), "{e}");
     }
 
     #[test]

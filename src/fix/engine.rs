@@ -212,7 +212,9 @@ fn replace_token(text: &str, needle: &str, with: &str) -> Result<String, usize> 
         .match_indices(needle)
         .map(|(i, _)| i)
         .filter(|&i| {
-            is_edge(text[..i].chars().next_back())
+            // `--package=name` / `--from=name`: the spec can follow an `=`.
+            let before = text[..i].chars().next_back();
+            (is_edge(before) || before == Some('='))
                 && is_edge(text[i + needle.len()..].chars().next())
         })
         .collect();
@@ -331,6 +333,10 @@ mod tests {
         );
         assert_eq!(replace_token("x a a", "a", "b"), Err(2));
         assert_eq!(replace_token("x @a/b", "a", "c"), Err(0));
+        assert_eq!(
+            replace_token("[\"-y\", \"--package=a\", \"a-server\"]", "a", "a@1"),
+            Ok("[\"-y\", \"--package=a@1\", \"a-server\"]".into())
+        );
     }
 
     #[test]

@@ -17,6 +17,7 @@ paths = [
   '''^src/checks\.rs$''',
   '''^evals/detect/mcp-literal-token/repo/\.cursor/mcp\.json$''',
   '''^docs/superpowers/plans/2026-12-17-phase-a-lockfile-deeper\.md$''',
+  '''^tests/fix_golden\.rs$''',
 ]
 regexTarget = "line"
 regexes = [

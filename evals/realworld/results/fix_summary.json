@@ -1,0 +1,18 @@
+{
+  "repositories_with_unpinned": 94,
+  "unpinned_findings_before": 160,
+  "unpinned_findings_after": 14,
+  "fixes_attempted": 156,
+  "outcomes": {
+    "FIXED": 146,
+    "REFUSED": 10
+  },
+  "not_fixed_by_reason": {
+    "`X` does not exist on the registry; check the name (anyone could publish it later)": 4,
+    "registry answered HTTP N for URL": 2,
+    "`X` appears 3 times in .cursor/mcp.json; pin it by hand": 1,
+    "`X` appears 2 times in .vscode/mcp.json; pin it by hand": 1,
+    "`X` appears 2 times in .mcp.json; pin it by hand": 1,
+    "`X` appears 2 times in .cursor/mcp.json; pin it by hand": 1
+  }
+}

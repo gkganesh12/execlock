@@ -88,6 +88,8 @@ cargo install --locked --git https://github.com/gkganesh12/execlock
 execlock scan               # what will run automatically here, and does any of it look bad?
 execlock lock               # approve the current state -> agent.lock (commit it)
 execlock ci init            # add a GitHub Actions check (or --gitlab) that fails on drift
+execlock score              # 0-100, every point lost listed with the command that wins it back
+execlock fix --all          # pin unpinned packages and other safe fixes, each one verified
 execlock review             # a change showed up: approve or reject it, entry by entry
 execlock guard add --discover && execlock guard install   # watch every locked repo, at login
 execlock doctor             # which features work on this machine
@@ -194,6 +196,32 @@ message never contains the value), project MCP servers that start without a prom
 instruction files that say "ignore previous instructions" or hide comments for the
 agent, and configs symlinked to files outside the repository. Rules, severities and
 what is deliberately not reported: [docs/checks.md](docs/checks.md).
+
+## Score and fix
+
+**Score it.** `execlock score` turns what execlock finds into a number from 0 to
+100 made only of listed deductions (no lockfile: -10; a high finding: -15; a
+package fetched without a version: -2 ...), each printed with the command that
+removes it. `--badge` writes a shields.io endpoint file. [docs/score.md](docs/score.md)
+
+```text
+Agent surface score: 80/100
+  -5   1 broad permission setting(s): agents run commands without asking  → execlock fix
+  -2   1 package(s) fetched without an exact version  → execlock fix --all
+  -10  no agent.lock: nothing is pinned, so changes go unnoticed  → execlock lock
+  -3   no CI job runs `execlock verify`  → execlock ci init
+```
+
+**Fix it.** `execlock fix` lists fixes in three tiers. `--all` applies the safe
+ones: pinning `npx`/`uvx`/`docker run` packages to an exact version or digest,
+from your lockfile or (`--online`) the registry. Turning off MCP autostart,
+narrowing permissions and removing a hook with a high finding need `--id`, one at
+a time; secrets get steps, not edits. Each edit changes one value, keeps comments
+and formatting, and is kept only if the file still parses, the finding is gone
+and nothing new appeared; otherwise the file is restored. On 94 public
+repositories it pinned 146 of 160 unpinned packages, refused 10 with a reason
+(4 named packages that do not exist on npm), and rolled back none.
+[docs/fix.md](docs/fix.md), [evals/realworld/FIX.md](evals/realworld/FIX.md)
 
 ## When something changes
 

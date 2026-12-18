@@ -12,12 +12,12 @@ Done in 0.3.0: `review`, `ci init`, `guard`, MCP tool pinning, config checks
 (permissions, remote MCP over HTTP, literal secrets, autostart, injection phrases,
 symlinks), and `scan --since` / baselines.
 
-Planned next, as separate releases:
+Done in 0.4.0: `score` (listed deductions, badge) and `fix` (verified,
+reversible edits: package pins, MCP autostart, permissions, high-finding hooks;
+manual steps for secrets).
 
-- **0.4.0, score and fix:** `execlock score` (one explainable posture number with
-  its deductions, and a badge) and `execlock fix` (pin package versions, move
-  literal secrets to env references, narrow permissions), each fix verified by
-  re-parsing and re-scanning, and undone if it leaves the file worse.
+Planned next:
+
 - **0.5.0, the rest of the supply chain:** `execlock secrets` (working tree,
   staged changes and git history), `execlock deps` (OSV advisories, including
   malicious-package reports, for lockfiles and the packages agents launch),
