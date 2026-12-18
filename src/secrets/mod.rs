@@ -2,6 +2,7 @@
 //! a 4-character preview and a fingerprint.
 
 pub mod rules;
+pub mod sources;
 
 pub use rules::{CompiledRule, SecretRule, rules};
 

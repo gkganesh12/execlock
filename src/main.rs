@@ -128,6 +128,35 @@ enum Cmd {
         #[arg(long, value_name = "FILE")]
         badge: Option<PathBuf>,
     },
+    /// Find committed secrets: tokens, keys and passwords in the working tree, staged changes or git history (offline)
+    Secrets {
+        /// Folder to scan (default: current)
+        path: Option<PathBuf>,
+        /// Only lines added by the staged changes (for a pre-commit hook)
+        #[arg(long, conflicts_with = "history")]
+        staged: bool,
+        /// Every commit's added lines, each secret reported once with the commit that added it
+        #[arg(long)]
+        history: bool,
+        /// With --history: only commits after this ref
+        #[arg(long, value_name = "REF", requires = "history")]
+        since: Option<String>,
+        /// Print machine-readable JSON
+        #[arg(long)]
+        json: bool,
+        /// Write SARIF 2.1.0 to this file
+        #[arg(long, value_name = "FILE")]
+        sarif: Option<PathBuf>,
+        /// Hide secrets recorded in this baseline file
+        #[arg(long, value_name = "FILE")]
+        baseline: Option<PathBuf>,
+        /// Record every current secret (fingerprints only) in this baseline file and exit 0
+        #[arg(long, value_name = "FILE", conflicts_with_all = ["baseline", "fail_on"])]
+        write_baseline: Option<PathBuf>,
+        /// Exit 1 if any secret is at least this severe
+        #[arg(long, value_enum, default_value = "medium")]
+        fail_on: Level,
+    },
     /// Set up execlock in CI
     Ci {
         #[command(subcommand)]
@@ -747,6 +776,27 @@ fn run(cli: Cli) -> Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
+        Cmd::Secrets {
+            path,
+            staged,
+            history,
+            since,
+            json,
+            sarif,
+            baseline,
+            write_baseline,
+            fail_on,
+        } => secrets_cmd(
+            path.unwrap_or_else(|| PathBuf::from(".")),
+            staged,
+            history,
+            since.as_deref(),
+            json,
+            sarif,
+            baseline,
+            write_baseline,
+            fail_on.into(),
+        ),
         Cmd::Review { target, json } => {
             let ctx = resolve(&target)?;
             let Some(mut lock) = require_lock(&ctx)? else {
@@ -1349,6 +1399,111 @@ fn fix_cmd(ctx: &Ctx, reg: &Registry, a: FixArgs) -> Result<ExitCode> {
         guard_hint(&ctx.root);
     }
     Ok(if failed > 0 {
+        ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn secrets_cmd(
+    root: PathBuf,
+    staged: bool,
+    history: bool,
+    since: Option<&str>,
+    json: bool,
+    sarif: Option<PathBuf>,
+    baseline: Option<PathBuf>,
+    write_baseline: Option<PathBuf>,
+    fail_on: Severity,
+) -> Result<ExitCode> {
+    use execlock::baseline::{Baseline, BaselineItem};
+    use execlock::secrets::sources;
+
+    let root =
+        dunce::canonicalize(&root).with_context(|| format!("cannot open {}", root.display()))?;
+    let found = if staged {
+        sources::scan_staged(&root)?
+    } else if history {
+        sources::scan_history(&root, since)?
+    } else {
+        sources::scan_tree(&root)?
+    };
+    if let Some(path) = write_baseline {
+        let mut items: Vec<BaselineItem> = found
+            .iter()
+            .map(|f| BaselineItem {
+                path: f.path.clone(),
+                rule: f.rule.clone(),
+                fingerprint: f.fingerprint.clone(),
+            })
+            .collect();
+        items.sort_by(|a, b| {
+            (&a.path, &a.rule, &a.fingerprint).cmp(&(&b.path, &b.rule, &b.fingerprint))
+        });
+        items.dedup();
+        let b = Baseline {
+            version: 1,
+            findings: items,
+        };
+        fs::write(&path, b.to_json()).with_context(|| format!("writing {}", path.display()))?;
+        println!(
+            "Recorded {} secret(s) in {} (fingerprints only).",
+            b.findings.len(),
+            path.display()
+        );
+        return Ok(ExitCode::SUCCESS);
+    }
+    let (found, hidden) = match &baseline {
+        Some(p) => {
+            let b = Baseline::parse(
+                &fs::read_to_string(p).with_context(|| format!("reading {}", p.display()))?,
+            )?;
+            let known: std::collections::HashSet<&str> =
+                b.findings.iter().map(|i| i.fingerprint.as_str()).collect();
+            let before = found.len();
+            let kept: Vec<_> = found
+                .into_iter()
+                .filter(|f| !known.contains(f.fingerprint.as_str()))
+                .collect();
+            let hidden = before - kept.len();
+            (kept, hidden)
+        }
+        None => (found, 0),
+    };
+    if let Some(p) = &sarif {
+        let text = serde_json::to_string_pretty(&execlock::sarif::render_secrets(&found))? + "\n";
+        fs::write(p, text).with_context(|| format!("writing {}", p.display()))?;
+    }
+    if json {
+        println!("{}", serde_json::to_string_pretty(&found)?);
+    } else if found.is_empty() {
+        println!("No secrets found.");
+    } else {
+        for f in &found {
+            let commit = f
+                .commit
+                .as_deref()
+                .map(|c| format!("  (commit {})", &c[..c.len().min(12)]))
+                .unwrap_or_default();
+            println!(
+                "{}:{}  {:<6}  {}  {}{commit}",
+                f.path,
+                f.line,
+                f.severity.label(),
+                f.rule,
+                f.preview
+            );
+        }
+        println!(
+            "\n{} possible secret(s). Rotate any real one: deleting it does not remove it from history.",
+            found.len()
+        );
+    }
+    if hidden > 0 && !json {
+        println!("{hidden} known secret(s) hidden by the baseline.");
+    }
+    Ok(if found.iter().any(|f| f.severity >= fail_on) {
         ExitCode::from(1)
     } else {
         ExitCode::SUCCESS

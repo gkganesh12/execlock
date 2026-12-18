@@ -89,6 +89,52 @@ pub fn render(drifts: &[Drift], findings: &[Finding]) -> Value {
     })
 }
 
+/// SARIF for `execlock secrets`: rule, place, preview and fingerprint. Never the value.
+pub fn render_secrets(findings: &[crate::secrets::SecretFinding]) -> Value {
+    let results: Vec<Value> = findings
+        .iter()
+        .map(|f| {
+            let mut text = format!("Possible {} (`{}`)", f.rule, f.preview);
+            if let Some(c) = &f.commit {
+                text.push_str(&format!(", added in commit {c}"));
+            }
+            json!({
+                "ruleId": format!("execlock/secrets/{}", f.rule),
+                "level": match f.severity {
+                    Severity::High => "error",
+                    Severity::Medium => "warning",
+                    Severity::Low => "note",
+                },
+                "message": { "text": text },
+                "locations": [location(&f.path, Some(f.line))],
+                "partialFingerprints": { "execlockSecret/v1": f.fingerprint },
+            })
+        })
+        .collect();
+    let rules: Vec<Value> = crate::secrets::rules()
+        .iter()
+        .map(|r| {
+            rule(
+                &format!("execlock/secrets/{}", r.rule.id),
+                &r.rule.description,
+            )
+        })
+        .collect();
+    json!({
+        "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+        "version": "2.1.0",
+        "runs": [{
+            "tool": { "driver": {
+                "name": "execlock",
+                "version": env!("CARGO_PKG_VERSION"),
+                "informationUri": "https://github.com/gkganesh12/execlock",
+                "rules": rules,
+            }},
+            "results": results,
+        }],
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

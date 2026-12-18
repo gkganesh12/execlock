@@ -844,3 +844,203 @@ fn score_uses_the_given_lockfile() {
         "{v}"
     );
 }
+
+// ---- execlock secrets ----
+
+/// A fake GitHub token, built at run time so no literal key is in the source.
+fn fake_gh(n: u8) -> String {
+    format!(
+        "ghp_R7mK2pQ9xV4tL8wN3zB6R7mK2pQ9xV4tL8w{}",
+        (b'A' + n) as char
+    )
+}
+
+fn git_out(root: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .args([
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "init.defaultBranch=main",
+        ])
+        .arg("-C")
+        .arg(root)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
+fn secrets_json(root: &Path, extra: &[&str]) -> (i32, serde_json::Value, String) {
+    let out = bin()
+        .arg("secrets")
+        .args(extra)
+        .arg("--json")
+        .arg(root)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+    let v = serde_json::from_str(&stdout)
+        .unwrap_or_else(|e| panic!("{e}: {stdout} {}", String::from_utf8_lossy(&out.stderr)));
+    (out.status.code().unwrap(), v, stdout)
+}
+
+#[test]
+fn tree_finds_and_redacts() {
+    let dir = tempfile::tempdir().unwrap();
+    let tok = fake_gh(0);
+    write(
+        dir.path(),
+        "config/app.env",
+        &format!("NAME=x\nGH_TOKEN={tok}\n"),
+    );
+    let (code, v, raw) = secrets_json(dir.path(), &[]);
+    assert_eq!(code, 1);
+    assert_eq!(v[0]["path"], "config/app.env");
+    assert_eq!(v[0]["line"], 2);
+    assert_eq!(v[0]["rule"], "github-token");
+    assert_eq!(v[0]["preview"], "ghp_…");
+    assert!(!raw.contains(&tok[4..]));
+    let human = bin().arg("secrets").arg(dir.path()).output().unwrap();
+    assert!(!String::from_utf8_lossy(&human.stdout).contains(&tok[4..]));
+    assert!(String::from_utf8_lossy(&human.stdout).contains("config/app.env:2"));
+}
+
+#[test]
+fn staged_only_added_lines() {
+    let dir = tempfile::tempdir().unwrap();
+    let r = dir.path();
+    git_out(r, &["init", "-q"]);
+    write(r, "a.txt", &format!("old={}\n", fake_gh(1)));
+    git_out(r, &["add", "."]);
+    git_out(r, &["commit", "-qm", "one"]);
+    write(r, "a.txt", &format!("old={}\nplain line\n", fake_gh(1)));
+    write(r, "b.txt", &format!("x\ny\nnew={}\n", fake_gh(2)));
+    git_out(r, &["add", "."]);
+    let (code, v, _) = secrets_json(r, &["--staged"]);
+    assert_eq!(code, 1);
+    let found: Vec<(String, u64)> = v
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| {
+            (
+                f["path"].as_str().unwrap().to_string(),
+                f["line"].as_u64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(found, [("b.txt".to_string(), 3)]);
+}
+
+#[test]
+fn history_reports_introducing_commit_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let r = dir.path();
+    git_out(r, &["init", "-q"]);
+    let tok = fake_gh(3);
+    write(r, "k.txt", &format!("a\nKEY={tok}\n"));
+    git_out(r, &["add", "."]);
+    git_out(r, &["commit", "-qm", "add key"]);
+    let first = git_out(r, &["rev-parse", "HEAD"]);
+    write(r, "k.txt", &format!("a\nKEY={tok} # still here\n"));
+    git_out(r, &["commit", "-qam", "touch the key line"]);
+    let second = git_out(r, &["rev-parse", "HEAD"]);
+    write(r, "k.txt", "a\n");
+    git_out(r, &["commit", "-qam", "remove key"]);
+    let (_, now, _) = secrets_json(r, &[]);
+    assert_eq!(now.as_array().unwrap().len(), 0, "{now}");
+    let (code, v, raw) = secrets_json(r, &["--history"]);
+    assert_eq!(code, 1);
+    let all = v.as_array().unwrap();
+    assert_eq!(all.len(), 1, "{v}");
+    assert_eq!(all[0]["commit"], first.as_str());
+    assert_eq!(all[0]["path"], "k.txt");
+    assert!(!raw.contains(&tok[4..]));
+    // --since limits the walk: after `first`, the second commit rewrote the
+    // key's line (so it is reported there); after `second`, only the removal.
+    let (_, since, _) = secrets_json(r, &["--history", "--since", &first]);
+    assert_eq!(since[0]["commit"], second.as_str(), "{since}");
+    let (_, after, _) = secrets_json(r, &["--history", "--since", &second]);
+    assert_eq!(after.as_array().unwrap().len(), 0, "{after}");
+}
+
+#[test]
+fn baseline_suppresses() {
+    let dir = tempfile::tempdir().unwrap();
+    let tok = fake_gh(4);
+    write(dir.path(), "a.env", &format!("T={tok}\n"));
+    let base = dir.path().join("secrets-baseline.json");
+    bin()
+        .args(["secrets", "--write-baseline"])
+        .arg(&base)
+        .arg(dir.path())
+        .assert()
+        .success();
+    let text = fs::read_to_string(&base).unwrap();
+    assert!(!text.contains(&tok[4..]));
+    bin()
+        .args(["secrets", "--baseline"])
+        .arg(&base)
+        .arg(dir.path())
+        .assert()
+        .success();
+    write(dir.path(), "b.env", &format!("T={}\n", fake_gh(5)));
+    bin()
+        .args(["secrets", "--baseline"])
+        .arg(&base)
+        .arg(dir.path())
+        .assert()
+        .code(1);
+}
+
+#[test]
+fn sarif_has_no_secret_value() {
+    let dir = tempfile::tempdir().unwrap();
+    let tok = fake_gh(6);
+    write(dir.path(), "a.env", &format!("T={tok}\n"));
+    let sarif = dir.path().join("out.sarif");
+    bin()
+        .args(["secrets", "--sarif"])
+        .arg(&sarif)
+        .arg(dir.path())
+        .assert()
+        .code(1);
+    let text = fs::read_to_string(&sarif).unwrap();
+    assert!(!text.contains(&tok[4..]));
+    let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(v["version"], "2.1.0");
+    assert_eq!(
+        v["runs"][0]["results"][0]["ruleId"],
+        "execlock/secrets/github-token"
+    );
+    assert_eq!(
+        v["runs"][0]["results"][0]["locations"][0]["physicalLocation"]["region"]["startLine"],
+        1
+    );
+}
+
+#[test]
+fn binary_and_large_files_skipped() {
+    let dir = tempfile::tempdir().unwrap();
+    let tok = fake_gh(7);
+    let mut bin_bytes = b"\x00\x01binary".to_vec();
+    bin_bytes.extend(format!("T={tok}\n").as_bytes());
+    fs::write(dir.path().join("blob.bin"), bin_bytes).unwrap();
+    let mut big = "x".repeat(3 * 1024 * 1024);
+    big.push_str(&format!("\nT={tok}\n"));
+    fs::write(dir.path().join("big.txt"), big).unwrap();
+    write(dir.path(), "node_modules/p/x.env", &format!("T={tok}\n"));
+    let (code, v, _) = secrets_json(dir.path(), &[]);
+    assert_eq!(v.as_array().unwrap().len(), 0, "{v}");
+    assert_eq!(code, 0);
+}
