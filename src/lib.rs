@@ -30,6 +30,7 @@ pub mod review;
 pub mod sarif;
 pub mod scan;
 pub mod score;
+pub mod secrets;
 pub mod signatures;
 pub mod signing;
 pub mod store;
