@@ -134,7 +134,7 @@ jobs:
           echo '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo done"}]}]}}' > "$RUNNER_TEMP/fx/.claude/settings.json"
           "$RUNNER_TEMP/bin/execlock" lock "$RUNNER_TEMP/fx"
       - name: Action with version passes on a clean fixture
-        uses: gkganesh12/execlock@a19827b9755cbec738792bfbca6191babbc5e167 # v0.1.0
+        uses: gkganesh12/execlock@a1d8e692b200f1483d400fdf463bedf660c9831f # v0.3.0
         with:
           version: v0.1.0
           path: ${{ runner.temp }}/fx
@@ -144,7 +144,7 @@ jobs:
       - name: Action with version fails on drift
         id: drift
         continue-on-error: true
-        uses: gkganesh12/execlock@a19827b9755cbec738792bfbca6191babbc5e167 # v0.1.0
+        uses: gkganesh12/execlock@a1d8e692b200f1483d400fdf463bedf660c9831f # v0.3.0
         with:
           version: v0.1.0
           path: ${{ runner.temp }}/fx
