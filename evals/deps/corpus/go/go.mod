@@ -1,8 +1,3 @@
 module example.com/goapp
 
-go 1.21
-
-require (
-	github.com/gin-gonic/gin v1.6.0
-	golang.org/x/text v0.3.0
-)
+go 1.25.0
